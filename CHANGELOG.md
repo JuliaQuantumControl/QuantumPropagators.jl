@@ -16,7 +16,8 @@ Also see the [GitHub Releases](https://github.com/JuliaQuantumControl/QuantumPro
 
 * Changed: `check_generator` now verifies the in-place evaluation of a generator: for an operator `op = evaluate(generator, …)` that supports in-place operations, `evaluate!(op, generator, …)` must return `op`, must update it to the value of `evaluate(generator, …)` with the same arguments, and must not change the value of `generator` or of another operator obtained from `evaluate(generator, …)`. Before, `check_generator` only verified that `evaluate!` did not throw an error. A custom generator that fails the new checks must be fixed, since propagators rely on these properties, e.g., when they propagate several states for the same generator. The documentation of `evaluate`, `evaluate!`, `supports_inplace`, `check_generator`, `check_amplitude`, and `check_control` now states these requirements, as well as the requirement (which cannot be verified) that evaluating an object has no side effects, so that several threads can evaluate the same generator at the same time
 * Fixed: `check_generator` did not verify that `evaluate(generator, tlist, n; vals_dict)` returns a valid operator, and threw an error instead of returning `false` if `evaluate(generator, tlist, n)` or `evaluate(generator, t)` threw an error [[#147]]
-
+* Fixed: `evaluate(generator::Generator, args...)` is type-stable when the amplitudes have a concrete type, which makes it more than 10 times faster, with no allocations beyond the resulting `Operator`. Real and complex coefficients are still promoted to a common type [[#152]]
+* Fixed: The not-in-place time-continuous propagation with `method = OrdinaryDiffEq` (e.g., for states that are `SVector`s) evaluates the generator without type instabilities [[#152]]
 
 ## [v0.10.0] — 2026-11-27
 
@@ -325,3 +326,4 @@ Initial public release
 [#148]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/issues/148
 [#150]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/150
 [#151]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/151
+[#152]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/issues/152

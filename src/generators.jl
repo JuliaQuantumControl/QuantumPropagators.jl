@@ -745,20 +745,58 @@ get_controls(operator::Operator) = Tuple([])
 get_controls(operator::ScaledOperator) = Tuple([])
 
 
-function evaluate(generator::Generator, args...; vals_dict = _NO_VALS)
-    coeffs = []
-    for (i, ampl) in enumerate(generator.amplitudes)
-        coeff = evaluate(ampl, args...; vals_dict)
-        if coeff isa Number
-            push!(coeffs, coeff)
+# `Vararg{Any,N}` forces specialization on `args`, which Julia 1.10 otherwise
+# skips for arguments that are only passed through (boxing, e.g., `n`)
+function evaluate(generator::Generator, args::Vararg{Any,N}; vals_dict = _NO_VALS) where {N}
+    c1 = _eval_coeff(generator, 1, args, vals_dict)
+    # Function barrier: if the type of `c1` cannot be inferred, there is only
+    # one dynamic dispatch, and everything after it is specialized
+    return _evaluate_with_first_coeff(c1, generator, args, vals_dict)
+end
+
+
+function _evaluate_with_first_coeff(c1::T, generator, args, vals_dict) where {T}
+    coeffs = Vector{T}(undef, length(generator.amplitudes))
+    @inbounds coeffs[1] = c1
+    coeffs = _collect_coeffs!(coeffs, 2, generator, args, vals_dict)
+    return Operator(generator.ops, coeffs)
+end
+
+
+# Evaluate the `i`'th amplitude of `generator` to a number
+@inline function _eval_coeff(generator, i, args, vals_dict)
+    coeff = evaluate(generator.amplitudes[i], args...; vals_dict)
+    coeff isa Number || _throw_coeff_not_a_number(generator, i, coeff, args, vals_dict)
+    return coeff
+end
+
+
+@noinline function _throw_coeff_not_a_number(generator, i, coeff, args, vals_dict)
+    error(
+        "In `evaluate($generator, $args, vals_dict=$vals_dict)`, the amplitude $i evaluates to $(typeof(coeff)), not a number"
+    )
+end
+
+
+# Evaluate the amplitudes `i0:end` of `generator` into `coeffs`, like
+# `Base.collect_to!`. A coefficient that does not fit the element type of
+# `coeffs` widens the vector with `promote_type`, not `promote_typejoin` (as
+# `collect` would), so that, e.g., real and complex coefficients give a
+# `Vector{ComplexF64}`, not a `Vector{Number}`. For amplitudes of a concrete
+# type, the widening branch is eliminated and the result is type-stable.
+function _collect_coeffs!(coeffs::Vector{T}, i0, generator, args, vals_dict) where {T}
+    for i = i0:length(coeffs)
+        coeff = _eval_coeff(generator, i, args, vals_dict)
+        if coeff isa T
+            @inbounds coeffs[i] = coeff
         else
-            error(
-                "In `evaluate($generator, $args, vals_dict=$vals_dict)`, the amplitude $i evaluates to $(typeof(coeff)), not a number"
-            )
+            new_coeffs = Vector{promote_type(T, typeof(coeff))}(undef, length(coeffs))
+            copyto!(new_coeffs, 1, coeffs, 1, i - 1)
+            @inbounds new_coeffs[i] = coeff
+            return _collect_coeffs!(new_coeffs, i + 1, generator, args, vals_dict)
         end
     end
-    coeffs = [coeffs...]  # narrow eltype
-    return Operator(generator.ops, coeffs)
+    return coeffs
 end
 
 

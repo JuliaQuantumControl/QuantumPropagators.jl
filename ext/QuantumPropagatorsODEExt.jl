@@ -15,7 +15,7 @@ using QuantumPropagators:
     _pwc_process_parameters,
     ode_function
 using QuantumPropagators.Controls:
-    get_controls, get_parameters, evaluate, evaluate!, discretize_on_midpoints
+    get_controls, get_parameters, evaluate, evaluate!, discretize_on_midpoints, _NO_VALS
 using QuantumPropagators.Interfaces: supports_inplace
 import QuantumPropagators: init_prop, reinit_prop!, prop_step!, set_state!, set_t!
 
@@ -132,7 +132,7 @@ function init_prop(
                 @assert haskey(parameters, control)
             end
         end
-        vals_dict = IdDict()
+        vals_dict = _NO_VALS  # immutable; a lookup infers as "not found"
     end
     f_ode = ODE.ODEFunction{inplace,FullSpecialize}(f; _ode_function_extra...)
     prob = ODE.ODEProblem(f_ode, u0, tspan, vals_dict)
