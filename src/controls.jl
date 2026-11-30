@@ -337,14 +337,14 @@ that [`evaluate!`](@ref) never writes to, such as the static `ops` of an
 * [`evaluate!`](@ref) — update an existing operator with a re-evaluation of a
 generator at a different point in time.
 """
-function evaluate(object, args...; vals_dict = _NO_VALS)
+function evaluate(object, args::Vararg{Any,N}; vals_dict = _NO_VALS) where {N}
     # Fallback: If `object` has to components, just look up `object` in
     # `vals_dict`
     return get(vals_dict, object, object)
 end
 
 
-function evaluate(operator::AbstractMatrix, args...; kwargs...)
+function evaluate(operator::AbstractMatrix, args::Vararg{Any,N}; kwargs...) where {N}
     # objects without any explicit or explicit time dependency evaluate to
     # themselves
     return operator
@@ -438,7 +438,7 @@ function evaluate(control::Vector, t::Float64; vals_dict = _NO_VALS)
 end
 
 
-function evaluate(generator::Tuple, args...; vals_dict = _NO_VALS)
+function evaluate(generator::Tuple, args::Vararg{Any,N}; vals_dict = _NO_VALS) where {N}
     if isa(generator[1], Tuple)
         control = generator[1][2]
         coeff = evaluate(control, args...; vals_dict)
@@ -497,7 +497,12 @@ each into its own `op`.
 See [`QuantumPropagators.Interfaces.check_generator`](@ref) for verifying
 these requirements.
 """
-function evaluate!(op, generator::Tuple, args...; vals_dict = _NO_VALS)
+function evaluate!(
+    op,
+    generator::Tuple,
+    args::Vararg{Any,N};
+    vals_dict = _NO_VALS
+) where {N}
     if generator[1] isa Tuple
         control = generator[1][2]
         copyto!(op, generator[1][1])
@@ -521,7 +526,7 @@ function evaluate!(op, generator::Tuple, args...; vals_dict = _NO_VALS)
 end
 
 
-function evaluate!(op::T, generator::T, args...; kwargs...) where {T}
+function evaluate!(op::T, generator::T, args::Vararg{Any,N}; kwargs...) where {T,N}
     if op ≡ generator
         return op
     else

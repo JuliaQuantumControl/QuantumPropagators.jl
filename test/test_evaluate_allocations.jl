@@ -167,3 +167,40 @@ end
     @test norm(Ψ_out - Ψ_out_inplace) < 1e-6
 end
 
+
+# `G` type parameter: see `allocs_tn` above
+allocs_inplace_tn(op, G::GT, tlist, n) where {GT} = @allocated evaluate!(op, G, tlist, n)
+allocs_inplace_t(op, G::GT, t) where {GT} = @allocated evaluate!(op, G, t)
+
+@testset "Non-allocating evaluate!" begin
+    rng = StableRNG(1386403456)
+    N = 4
+    tlist = collect(range(0, 1; length = 11))
+    H₀ = random_matrix(N; hermitian = true, rng)
+    H₁ = random_matrix(N; hermitian = true, rng)
+    H₂ = random_matrix(N; hermitian = true, rng)
+    ϵ = rand(rng, length(tlist) - 1)
+    S = rand(rng, length(tlist) - 1)
+    Op = Operator([H₀, H₁], [1.0, 2.0])
+    # (generator, whether it can be evaluated for a time `t`)
+    generators = [
+        (hamiltonian(H₀, (H₁, ϵ), (H₂, copy(ϵ))), false),
+        (hamiltonian(H₀, (H₁, CosAmpl(1.0)), (H₂, CosAmpl(2.0))), true),
+        (hamiltonian(H₀, (H₁, ShapedAmplitude(ϵ; shape = S))), false),
+        (hamiltonian(H₀, (H₁, StaticParameter([0.5]))), true),
+        ((H₀, (H₁, ϵ)), false),
+        ((H₀, (H₁, CosAmpl(1.0))), true),
+        (H₀, true),
+        (Op, true),
+        (2.0 * Op, true),
+    ]
+    for (G, has_t) in generators
+        op = evaluate(G, tlist, 1)
+        allocs_inplace_tn(op, G, tlist, 2)  # compile
+        @test allocs_inplace_tn(op, G, tlist, 2) == 0
+        if has_t
+            allocs_inplace_t(op, G, 0.5)
+            @test allocs_inplace_t(op, G, 0.5) == 0
+        end
+    end
+end

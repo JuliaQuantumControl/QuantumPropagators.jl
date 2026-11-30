@@ -226,7 +226,7 @@ function LinearAlgebra.ishermitian(O::Operator{OT,CT}) where {OT,CT}
 end
 
 
-function evaluate(op::Operator, args...; kwargs...)
+function evaluate(op::Operator, args::Vararg{Any,N}; kwargs...) where {N}
     return op
 end
 
@@ -320,7 +320,7 @@ Base.similar(O::ScaledOperator, ::Type{S}, dims::Tuple{Vararg{Int}}) where {S} =
 LinearAlgebra.ishermitian(O::ScaledOperator) = (isreal(O.coeff) && ishermitian(O.operator))
 
 
-function evaluate(op::ScaledOperator, args...; kwargs...)
+function evaluate(op::ScaledOperator, args::Vararg{Any,N}; kwargs...) where {N}
     return op
 end
 
@@ -800,7 +800,12 @@ function _collect_coeffs!(coeffs::Vector{T}, i0, generator, args, vals_dict) whe
 end
 
 
-function evaluate!(op::Operator, generator::Generator, args...; vals_dict = _NO_VALS)
+function evaluate!(
+    op::Operator,
+    generator::Generator,
+    args::Vararg{Any,N};
+    vals_dict = _NO_VALS
+) where {N}
     @assert length(op.ops) == length(generator.ops)
     @assert all(O ≡ P for (O, P) in zip(op.ops, generator.ops))
     for (i, ampl) in enumerate(generator.amplitudes)

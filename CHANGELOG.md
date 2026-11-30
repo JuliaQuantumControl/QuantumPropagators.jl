@@ -18,6 +18,7 @@ Also see the [GitHub Releases](https://github.com/JuliaQuantumControl/QuantumPro
 * Fixed: `check_generator` did not verify that `evaluate(generator, tlist, n; vals_dict)` returns a valid operator, and threw an error instead of returning `false` if `evaluate(generator, tlist, n)` or `evaluate(generator, t)` threw an error [[#147]]
 * Fixed: `evaluate(generator::Generator, args...)` is type-stable when the amplitudes have a concrete type, which makes it more than 10 times faster, with no allocations beyond the resulting `Operator`. Real and complex coefficients are still promoted to a common type [[#152]]
 * Fixed: The not-in-place time-continuous propagation with `method = OrdinaryDiffEq` (e.g., for states that are `SVector`s) evaluates the generator without type instabilities [[#152]]
+* Fixed: `evaluate!(op, generator, tlist, n)`, which piecewise-constant propagators call at every time step, allocated on every call (80 bytes for a static matrix, about 300 bytes for a `Generator`). All built-in `evaluate` and `evaluate!` methods now specialize on their positional arguments, so the in-place evaluation of the built-in generator types does not allocate
 
 ## [v0.10.0] — 2026-11-27
 
