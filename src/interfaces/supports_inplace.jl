@@ -26,7 +26,10 @@ support must also fulfill specific properties when interacting with operators,
 see [`QuantumPropagators.Interfaces.check_operator`](@ref).
 
 For operators, a `true` result indicates that the operator can be evaluated
-in-place with [`evaluate!`](@ref), see
+in-place with [`evaluate!`](@ref): `evaluate!(op, generator, args...)` updates
+`op` to the value of `evaluate(generator, args...)` and returns `op`, without
+changing `generator` or any other operator obtained from
+`evaluate(generator, …)`, see
 [`QuantumPropagators.Interfaces.check_generator`](@ref). Again, this is
 intended only as an indicator for what assumptions can be made in the
 implementation of a particular propagator: `supports_inplace` is semantically

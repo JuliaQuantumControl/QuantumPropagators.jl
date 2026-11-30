@@ -4,6 +4,7 @@
 
 using ..Controls: get_controls, evaluate, evaluate!
 using ..Generators: Generator
+using LinearAlgebra: norm
 
 """Check the dynamical `generator` for propagating `state` over `tlist`.
 
@@ -28,20 +29,46 @@ verifies the given `generator`:
 
 If `for_pwc` (default):
 
-* [`op = evaluate(generator, tlist, n)`](@ref evaluate) must return a valid
-  operator ([`check_operator`](@ref)), with forwarded keyword arguments
-  (including `for_expval`)
+* [`op = evaluate(generator, tlist, n)`](@ref evaluate) and
+  `evaluate(generator, tlist, n; vals_dict)` must return a valid operator
+  ([`check_operator`](@ref)), with forwarded keyword arguments (including
+  `for_expval`)
 * If `QuantumPropagators.Interfaces.supports_inplace(op)` is `true`,
-  [`evaluate!(op, generator, tlist, n)`](@ref evaluate!) must be defined
+  [`evaluate!(op, generator, tlist, n)`](@ref evaluate!) and
+  `evaluate!(op, generator, tlist, n; vals_dict)` must fulfill the
+  requirements for in-place evaluation below
 
 If `for_time_continuous`:
 
-* [`evaluate(generator, t)`](@ref evaluate) must return a valid
-  operator ([`check_operator`](@ref)), with forwarded keyword arguments
-  (including `for_expval`)
-
+* [`op = evaluate(generator, t)`](@ref evaluate) and
+  `evaluate(generator, t; vals_dict)` must return a valid operator
+  ([`check_operator`](@ref)), with forwarded keyword arguments (including
+  `for_expval`)
 * If `QuantumPropagators.Interfaces.supports_inplace(op)` is `true`,
-  [`evaluate!(op, generator, t)`](@ref evaluate!) must be defined
+  [`evaluate!(op, generator, t)`](@ref evaluate!) and
+  `evaluate!(op, generator, t; vals_dict)` must fulfill the requirements for
+  in-place evaluation below
+
+The requirements for in-place evaluation, for `op = evaluate(generator, args…)`
+at one point in time and `evaluate!(op, generator, args′…; kwargs…)` at
+another point in time, are:
+
+* `evaluate!` must return `op`
+* `evaluate!` must update `op` to the value of
+  `evaluate(generator, args′…; kwargs…)`
+* `evaluate!` must not change the value of `generator`, nor of any other
+  operator obtained from `evaluate(generator, …)`. Thus, the same `generator`
+  can be evaluated into several operators, e.g., in the propagators for
+  several states.
+
+These are verified by applying the operators to `state`, up to a tolerance of
+`atol` relative to the norm of the result.
+
+In addition, the following requirement cannot be verified, but must be met by
+every generator: `evaluate(generator, …)` and `evaluate!(op, generator, …)`
+must not have side effects other than writing to `op`, see
+[`evaluate`](@ref) and [`evaluate!`](@ref). Thus, several threads may
+evaluate the same `generator` at the same time, each into its own `op`.
 
 If `for_parameterization`:
 
@@ -187,9 +214,8 @@ function check_generator(
             success = false
         end
 
-        op = evaluate(generator, tlist, 1)
-
         try
+            op = evaluate(generator, tlist, 1; vals_dict)
             if !check_operator(
                 op;
                 state,
@@ -211,26 +237,30 @@ function check_generator(
             success = false
         end
 
-        if success && supports_inplace(op)
-            try
-                evaluate!(op, generator, tlist, length(tlist) - 1)
-            catch exc
-                quiet || @error(
-                    "$(px)`evaluate!(op, generator, tlist, n)` must be defined.",
-                    exception = (exc, catch_abbreviated_backtrace())
-                )
-                success = false
-            end
-            try
-                op = evaluate(generator, tlist, 1)
-                evaluate!(op, generator, tlist, length(tlist) - 1; vals_dict)
-            catch exc
-                quiet || @error(
-                    "$(px)`evaluate!(op, generator, tlist, n; vals_dict)` must be defined.",
-                    exception = (exc, catch_abbreviated_backtrace())
-                )
-                success = false
-            end
+        if success
+            args = (tlist, 1)
+            args′ = (tlist, length(tlist) - 1)
+            success &= _check_evaluate_inplace(
+                generator,
+                args,
+                args′;
+                call = "evaluate!(op, generator, tlist, n)",
+                state,
+                atol,
+                quiet,
+                px
+            )
+            success &= _check_evaluate_inplace(
+                generator,
+                args,
+                args′;
+                call = "evaluate!(op, generator, tlist, n; vals_dict)",
+                state,
+                atol,
+                quiet,
+                px,
+                vals_dict
+            )
         end
 
     end
@@ -283,27 +313,30 @@ function check_generator(
             success = false
         end
 
-        op = evaluate(generator, tlist[begin])
-        if success && supports_inplace(op)
-            try
-                evaluate!(op, generator, tlist[end])
-            catch exc
-                quiet || @error(
-                    "$(px)`evaluate!(op, generator, t)` must be defined.",
-                    exception = (exc, catch_abbreviated_backtrace())
-                )
-                success = false
-            end
-            try
-                op = evaluate(generator, tlist[begin])
-                evaluate!(op, generator, tlist[end]; vals_dict)
-            catch exc
-                quiet || @error(
-                    "$(px)`evaluate!(op, generator, t; vals_dict)` must be defined.",
-                    exception = (exc, catch_abbreviated_backtrace())
-                )
-                success = false
-            end
+        if success
+            args = (tlist[begin],)
+            args′ = (tlist[end],)
+            success &= _check_evaluate_inplace(
+                generator,
+                args,
+                args′;
+                call = "evaluate!(op, generator, t)",
+                state,
+                atol,
+                quiet,
+                px
+            )
+            success &= _check_evaluate_inplace(
+                generator,
+                args,
+                args′;
+                call = "evaluate!(op, generator, t; vals_dict)",
+                state,
+                atol,
+                quiet,
+                px,
+                vals_dict
+            )
         end
     end
 
@@ -334,6 +367,90 @@ function check_generator(
             )
             success = false
         end
+    end
+
+    return success
+
+end
+
+
+# Check the in-place evaluation of `generator`, if
+# `op = evaluate(generator, args...)` supports it: `evaluate!(op, generator,
+# args′...; kwargs...)` must return `op`, with the value of
+# `evaluate(generator, args′...; kwargs...)`, and must not change the value of
+# `generator` or of another operator from `evaluate(generator, args...)`. The
+# values are compared by applying the operators to `state`. The description of
+# the call in the error messages is `call`.
+function _check_evaluate_inplace(
+    generator,
+    args,
+    args′;
+    call,
+    state,
+    atol,
+    quiet,
+    px,
+    kwargs...
+)
+
+    local op, other, χ, χ′
+    try
+        op = evaluate(generator, args...)
+        supports_inplace(op) || return true
+        other = evaluate(generator, args...)
+        χ = op * state
+        χ′ = evaluate(generator, args′...; kwargs...) * state
+    catch exc
+        quiet || @error(
+            "$(px)`evaluate(generator, …)` must return a valid operator.",
+            exception = (exc, catch_abbreviated_backtrace())
+        )
+        return false
+    end
+
+    local result
+    try
+        result = evaluate!(op, generator, args′...; kwargs...)
+    catch exc
+        quiet || @error(
+            "$(px)`$call` must be defined.",
+            exception = (exc, catch_abbreviated_backtrace())
+        )
+        return false
+    end
+
+    success = true
+    if result !== op
+        quiet || @error "$(px)`$call` must return `op`"
+        success = false
+    end
+
+    try
+        tol = atol * max(1.0, norm(χ′))
+        Δ = norm(op * state - χ′)
+        if Δ > tol
+            quiet ||
+                @error "$(px)`$call` must update `op` to the value of `evaluate(generator, …)` with the same arguments" Δ tol
+            success = false
+        end
+        tol = atol * max(1.0, norm(χ))
+        Δ = norm(other * state - χ)
+        if Δ > tol
+            quiet ||
+                @error "$(px)`$call` must not change the value of another operator obtained from `evaluate(generator, …)`" Δ tol
+            success = false
+        end
+        Δ = norm(evaluate(generator, args...) * state - χ)
+        if Δ > tol
+            quiet || @error "$(px)`$call` must not change the value of `generator`" Δ tol
+            success = false
+        end
+    catch exc
+        quiet || @error(
+            "$(px)`$call` must result in an operator that can be applied to `state`.",
+            exception = (exc, catch_abbreviated_backtrace())
+        )
+        success = false
     end
 
     return success

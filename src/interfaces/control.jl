@@ -43,6 +43,10 @@ If `for_time_continuous`:
 * [`evaluate(control, t; vals_dict=IdDict(control => v))`](@ref evaluate)
   must be defined and return `v`
 
+In addition, [`evaluate(control, …)`](@ref evaluate) must not have side
+effects, so that several threads may evaluate the same `control` at the same
+time. This cannot be verified.
+
 If `for_parameterization`:
 
 * `control` must pass [`check_parameterized_function`](@ref) if it is a

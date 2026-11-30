@@ -24,6 +24,10 @@ of a [`Generator`](@ref) object. Specifically:
 * [`evaluate(ampl, tlist, n; vals_dict)`](@ref evaluate) must be defined and
   return a Number
 
+In addition, [`evaluate(ampl, …)`](@ref evaluate) must not have side effects,
+so that several threads may evaluate the same `ampl` at the same time. This
+cannot be verified.
+
 If `for_parameterization`:
 
 * `ampl` must pass [`check_parameterized`](@ref):

@@ -323,6 +323,15 @@ op = evaluate(generator; vals_dict)
 can be used. The `vals_dict` in this case must contain values for all controls
 in `generator`.
 
+The evaluation of any object must not have side effects: it may only read the
+object, its controls and amplitudes, and the current values of their
+parameters. Thus, several threads may evaluate the same object at the same
+time, as long as no thread changes the parameters. For a time-dependent
+generator, each call must return a new operator that does not share any
+mutable data with other evaluations of the same generator, except for data
+that [`evaluate!`](@ref) never writes to, such as the static `ops` of an
+[`Operator`](@ref QuantumPropagators.Generators.Operator) obtained from a [`Generator`](@ref QuantumPropagators.Generators.Generator).
+
 # See also:
 
 * [`evaluate!`](@ref) — update an existing operator with a re-evaluation of a
@@ -468,9 +477,25 @@ end
 evaluate!(op, generator, args..; vals_dict=IdDict())
 ```
 
-performs an in-place update on an `op` the was obtained from a previous call to
-[`evaluate`](@ref) with the same `generator`, but for a different point in time
-and/or different values in `vals_dict`.
+performs an in-place update on an `op` that was obtained from a previous call
+to [`evaluate`](@ref) with the same `generator`, but for a different point in
+time and/or different values in `vals_dict`. This requires that `op` supports
+in-place evaluation, see
+[`supports_inplace`](@ref QuantumPropagators.Interfaces.supports_inplace).
+
+The method must return `op`, updated to the value of
+`evaluate(generator, args...; vals_dict)`. It must not have side effects other
+than writing to `op`: it must not change the value of `generator`, nor of any
+other operator obtained from `evaluate(generator, …)`. For example, an
+[`Operator`](@ref QuantumPropagators.Generators.Operator) obtained from evaluating a [`Generator`](@ref QuantumPropagators.Generators.Generator) shares its
+`ops` with the `Generator`, so `evaluate!` may only write to the coefficients
+of the `Operator`. For a static `generator`, `evaluate(generator, …)` returns
+`generator` itself, and `evaluate!(generator, generator, …)` does nothing. As a
+result, several threads may evaluate the same `generator` at the same time,
+each into its own `op`.
+
+See [`QuantumPropagators.Interfaces.check_generator`](@ref) for verifying
+these requirements.
 """
 function evaluate!(op, generator::Tuple, args...; vals_dict = _NO_VALS)
     if generator[1] isa Tuple
