@@ -8,6 +8,7 @@ using IOCapture: IOCapture
 using QuantumControlTestUtils.RandomObjects: random_dynamic_generator, random_state_vector
 using StableRNGs: StableRNG
 using QuantumPropagators: QuantumPropagators, init_prop, hamiltonian
+using QuantumPropagators.Controls: get_controls, evaluate, evaluate!, substitute
 using LinearAlgebra
 import QuantumPropagators.Interfaces: supports_inplace
 using QuantumPropagators.Interfaces:
@@ -465,6 +466,141 @@ end
         "`evaluate(generator, tlist, n)` must return an operator that passes `check_operator`"
     )
     @test contains(captured.output, "`substitute(generator, replacements)` must be defined")
+
+end
+
+
+# A generator that violates one of the requirements for in-place evaluation,
+# depending on `fault`:
+#
+# * `:copy`: `evaluate!` returns a copy instead of `op`
+# * `:noop`: `evaluate!` does not update `op`
+# * `:shared`: `evaluate` always returns the same `buffer`
+# * `:generator`: `evaluate!` changes the operators of the generator
+struct FaultyInplaceGenerator
+    H::Any
+    fault::Symbol
+    buffer::Any
+end
+
+FaultyInplaceGenerator(H, fault) = FaultyInplaceGenerator(H, fault, nothing)
+
+QuantumPropagators.Controls.get_controls(G::FaultyInplaceGenerator) = get_controls(G.H)
+
+QuantumPropagators.Controls.substitute(G::FaultyInplaceGenerator, replacements) =
+    FaultyInplaceGenerator(substitute(G.H, replacements), G.fault, G.buffer)
+
+function QuantumPropagators.Controls.evaluate(
+    G::FaultyInplaceGenerator,
+    args...;
+    vals_dict = IdDict()
+)
+    if G.fault == :shared
+        return evaluate!(G.buffer, G.H, args...; vals_dict)
+    else
+        return evaluate(G.H, args...; vals_dict)
+    end
+end
+
+function QuantumPropagators.Controls.evaluate!(
+    op,
+    G::FaultyInplaceGenerator,
+    args...;
+    vals_dict = IdDict()
+)
+    if G.fault == :copy
+        return copy(evaluate!(op, G.H, args...; vals_dict))
+    elseif G.fault == :noop
+        return op
+    elseif G.fault == :generator
+        evaluate!(op, G.H, args...; vals_dict)
+        lmul!(2, G.H.ops[1])
+        return op
+    else
+        return evaluate!(op, G.H, args...; vals_dict)
+    end
+end
+
+
+@testset "Invalid generator with faulty in-place evaluation" begin
+
+    H0 = ComplexF64[1 0 0 0; 0 2 0 0; 0 0 3 0; 0 0 0 4]
+    H1 = ComplexF64[0 1 0 0; 1 0 1 0; 0 1 0 1; 0 0 1 0]
+    ϵ(t) = sin(t)
+    state = ComplexF64[1, 0, 0, 0]
+    tlist = collect(range(0, 10, length = 101))
+
+    expected = Dict(
+        :copy => "must return `op`",
+        :noop => "must update `op` to the value of `evaluate(generator, …)`",
+        :shared => "must not change the value of another operator obtained from `evaluate(generator, …)`",
+        :generator => "must not change the value of `generator`",
+    )
+
+    for fault in (:copy, :noop, :shared, :generator)
+        for (for_pwc, for_time_continuous, call) in (
+            (true, false, "`evaluate!(op, generator, tlist, n)`"),
+            (false, true, "`evaluate!(op, generator, t)`"),
+        )
+            H = hamiltonian(copy(H0), (copy(H1), ϵ))
+            buffer = evaluate(H, tlist, 1)
+            generator = FaultyInplaceGenerator(H, fault, buffer)
+            captured = IOCapture.capture() do
+                check_generator(generator; state, tlist, for_pwc, for_time_continuous)
+            end
+            @test captured.value ≡ false
+            @test contains(captured.output, "$call $(expected[fault])")
+        end
+    end
+
+    H = hamiltonian(copy(H0), (copy(H1), ϵ))
+    generator = FaultyInplaceGenerator(H, :none)
+    @test check_generator(generator; state, tlist, for_time_continuous = true)
+
+end
+
+
+# A generator whose `evaluate` does not support `vals_dict` (QuantumPropagators
+# issue #147)
+struct NoValsDictGenerator
+    H::Any
+end
+
+QuantumPropagators.Controls.get_controls(G::NoValsDictGenerator) = get_controls(G.H)
+
+QuantumPropagators.Controls.substitute(G::NoValsDictGenerator, replacements) =
+    NoValsDictGenerator(substitute(G.H, replacements))
+
+function QuantumPropagators.Controls.evaluate(
+    G::NoValsDictGenerator,
+    args...;
+    vals_dict = IdDict()
+)
+    isempty(vals_dict) || error("vals_dict is not supported")
+    return evaluate(G.H, args...)
+end
+
+QuantumPropagators.Controls.evaluate!(op, G::NoValsDictGenerator, args...; kwargs...) =
+    evaluate!(op, G.H, args...; kwargs...)
+
+
+@testset "Invalid generator without vals_dict" begin
+
+    H0 = ComplexF64[0 0; 0 1]
+    H1 = ComplexF64[0 1; 1 0]
+    ϵ_const(t) = 0.5
+    generator = NoValsDictGenerator(hamiltonian(H0, (H1, ϵ_const)))
+    tlist = collect(range(0, 10; length = 11))
+    state = ComplexF64[1, 0]
+
+    captured = IOCapture.capture() do
+        check_generator(generator; state, tlist)
+    end
+    @test captured.value ≡ false
+    @test contains(
+        captured.output,
+        "`evaluate(generator, tlist, n; vals_dict)` must return a valid operator"
+    )
 
 end
 

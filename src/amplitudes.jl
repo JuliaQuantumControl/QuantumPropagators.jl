@@ -255,7 +255,11 @@ function evaluate(ampl::ShapedAmplitude{CT,Vector{Float64}}, t::Float64; _...) w
 end
 
 
-function evaluate(ampl::ShapedAmplitude, args...; vals_dict = _NO_VALS)
+function evaluate(
+    ampl::ShapedAmplitude,
+    args::Vararg{Any,N};
+    vals_dict = _NO_VALS
+) where {N}
     S_t = evaluate(ampl.shape, args...; vals_dict)
     ϵ_t = evaluate(ampl.control, args...; vals_dict)
     return S_t * ϵ_t
