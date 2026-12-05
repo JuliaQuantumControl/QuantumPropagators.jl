@@ -112,5 +112,3 @@ This package is REUSE-compliant: every file declares its copyright and license v
 * When adding a new dependency to any `Project.toml` file, run `make distclean`, and then `make test/Manifest.toml`, `make docs/Manifest.toml`, etc. to recreate manifest files as necessary.
 
 * In order to get the documentation (docstring) of any function, e.g., `some_func`, in any package in the test environment, e.g., `SomeLib`, run `julia --project=. -e 'using REPL; using SomeLib; print(Base.doc(SomeLib.some_func))'`
-
-* Never commit any changes or ask to commit. I will always create git commits manually.
