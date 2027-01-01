@@ -10,7 +10,8 @@ using TimerOutputs: TimerOutput
 This is a [`PWCPropagator`](@ref). Methods that depend on
 `ExponentialUtilities` are loaded via Julia package extensions.
 """
-mutable struct ExponentialUtilitiesPropagator{GT,OT,ST,KST,CT,BT} <: PWCPropagator
+mutable struct ExponentialUtilitiesPropagator{GT,OT,ST,KST,CT,BT,VT<:_PWCValsDict} <:
+               PWCPropagator
     const generator::GT
     state::ST
     t::Float64  # time at which current `state` is defined
@@ -18,6 +19,7 @@ mutable struct ExponentialUtilitiesPropagator{GT,OT,ST,KST,CT,BT} <: PWCPropagat
     const tlist::Vector{Float64}
     parameters::AbstractDict
     controls
+    const vals_dict::VT  # values of the controls in the current interval
     genop::OT
     Ks::KST
     cache::CT

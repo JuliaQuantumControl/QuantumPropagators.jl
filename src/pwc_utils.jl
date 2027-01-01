@@ -21,6 +21,8 @@
 #   `generator` (usually functions or amplitude vectors)
 # * There is a field `genop` that is pre-allocated for a static operator that
 #   is the `generator` evaluated for a specific interval
+# * There is a field `vals_dict` of type `_PWCValsDict` (from
+#   `_pwc_init_vals_dict`) for the values of the controls in a specific interval
 #
 # These conventions are not universally enforced. That is, a user may define a
 # new PiecewisePropagator that does not follow these conventions. Thus, the
@@ -28,6 +30,75 @@
 # via dispatch on PiecewisePropagator.
 
 using .Controls: discretize_on_midpoints, evaluate, evaluate!
+
+
+# The values of the controls in one interval of the time grid, to be passed as
+# the `vals_dict` in `evaluate` and `evaluate!`
+#
+# Like an `IdDict`, this compares keys with `===`. Unlike for an `IdDict`, the
+# lookup is type-stable and does not allocate: it compares with every control,
+# without boxing an immutable control or a value. A propagator allocates this
+# once and then overwrites the `values` in every time step. It is mutable so that
+# passing it to a function that is not inferred does not allocate, either.
+mutable struct _PWCValsDict{C<:Tuple} <: AbstractDict{Any,Float64}
+    const controls::C
+    # The same controls, but boxed, for a lookup in `propagator.parameters`
+    const keys::Vector{Any}
+    const values::Vector{Float64}
+end
+
+Base.length(::_PWCValsDict{C}) where {C} = fieldcount(C)
+Base.isempty(::_PWCValsDict{C}) where {C} = (fieldcount(C) == 0)
+
+function Base.iterate(d::_PWCValsDict, i = 1)
+    return (i > length(d)) ? nothing : ((d.keys[i] => d.values[i]), i + 1)
+end
+
+# The index of `key` in `d.controls`, or 0. Since `controls` is a heterogeneous
+# tuple, a loop over its elements would not be type-stable, so this generates one
+# comparison for each control.
+@generated function _control_index(d::_PWCValsDict{C}, key) where {C}
+    checks = [:((key === controls[$i]) && return $i) for i = 1:fieldcount(C)]
+    return quote
+        controls = d.controls
+        $(checks...)
+        return 0
+    end
+end
+
+Base.haskey(d::_PWCValsDict, key) = (_control_index(d, key) > 0)
+
+@inline function Base.get(d::_PWCValsDict, key, default)
+    i = _control_index(d, key)
+    return (i > 0) ? d.values[i] : default
+end
+
+@inline function Base.getindex(d::_PWCValsDict, key)
+    i = _control_index(d, key)
+    (i > 0) || throw(KeyError(key))
+    return d.values[i]
+end
+
+
+function _pwc_init_vals_dict(controls)
+    controls = Tuple(controls)
+    return _PWCValsDict(controls, collect(Any, controls), zeros(length(controls)))
+end
+
+
+# Set the values in `vals_dict` from the values in `parameters` for the `n`'th
+# interval.
+#
+# This must look up the values in `parameters` in every time step, as the
+# propagation must take into account a new `propagator.parameters`, a new vector
+# for one of the controls, and a mutation of an existing vector. As the type of
+# `propagator.parameters` is not inferred, this is also a function barrier.
+function _pwc_set_vals!(vals_dict::_PWCValsDict, parameters, n)
+    for (i, control) in enumerate(vals_dict.keys)
+        vals_dict.values[i] = parameters[control][n]
+    end
+    return vals_dict
+end
 
 
 function _pwc_process_parameters(parameters, controls, tlist)
@@ -94,7 +165,8 @@ end
 
 
 function _pwc_set_genop!(propagator::PiecewisePropagator, n)
-    vals_dict = IdDict(c => propagator.parameters[c][n] for c in propagator.controls)
+    vals_dict = propagator.vals_dict
+    _pwc_set_vals!(vals_dict, propagator.parameters, n)
     generator = getfield(propagator, :generator)
     tlist = propagator.tlist
     evaluate!(propagator.genop, generator, tlist, n; vals_dict = vals_dict)
@@ -102,7 +174,8 @@ function _pwc_set_genop!(propagator::PiecewisePropagator, n)
 end
 
 function _pwc_get_genop(propagator::PiecewisePropagator, n)
-    vals_dict = IdDict(c => propagator.parameters[c][n] for c in propagator.controls)
+    vals_dict = propagator.vals_dict
+    _pwc_set_vals!(vals_dict, propagator.parameters, n)
     generator = getfield(propagator, :generator)
     tlist = propagator.tlist
     return evaluate(generator, tlist, n; vals_dict = vals_dict)

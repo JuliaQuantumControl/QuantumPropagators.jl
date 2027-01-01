@@ -10,7 +10,7 @@ using TimerOutputs: reset_timer!, @timeit_debug
 
 This is a [`PWCPropagator`](@ref).
 """
-mutable struct NewtonPropagator{GT,OT,ST} <: PWCPropagator
+mutable struct NewtonPropagator{GT,OT,ST,VT<:_PWCValsDict} <: PWCPropagator
     const generator::GT
     state::ST
     t::Float64  # time at which current `state` is defined
@@ -18,6 +18,7 @@ mutable struct NewtonPropagator{GT,OT,ST} <: PWCPropagator
     const tlist::Vector{Float64}
     parameters::AbstractDict
     controls
+    const vals_dict::VT  # values of the controls in the current interval
     genop::OT
     const wrk::Newton.NewtonWrk{ST}
     backward::Bool
@@ -95,7 +96,9 @@ function init_prop(
     OT = typeof(G)
     ST = typeof(state)
     inplace || error("The Newton propagator is only implemented in-place")
-    return NewtonPropagator{GT,OT,ST}(
+    vals_dict = _pwc_init_vals_dict(controls)
+    VT = typeof(vals_dict)
+    return NewtonPropagator{GT,OT,ST,VT}(
         generator,
         inplace ? copy(state) : state,
         t,
@@ -103,6 +106,7 @@ function init_prop(
         tlist,
         parameters,
         controls,
+        vals_dict,
         G,
         wrk,
         backward,

@@ -97,6 +97,11 @@ using SafeTestsets
         include("test_exponential_utilities.jl")
     end
 
+    println("\n* PWC Control Values (test_pwc_control_values.jl):")
+    @time @safetestset "PWC Control Values" begin
+        include("test_pwc_control_values.jl")
+    end
+
     println("\n* Propagator Interfaces (test_prop_interfaces.jl):")
     @time @safetestset "Propagator Interfaces" begin
         include("test_prop_interfaces.jl")
