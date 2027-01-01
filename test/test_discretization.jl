@@ -78,3 +78,13 @@ end
     @test maximum(abs.(pulse_vals3 .- pulse_vals1)) < 1e-14
 
 end
+
+
+@testset "evaluate control on tlist" begin
+    # `evaluate` must be consistent with `discretize_on_midpoints`
+    tlist = collect(range(0, 10, length = 11))
+    N = length(tlist) - 1
+    pulse_vals = discretize_on_midpoints(cos, tlist)
+    control_vals = discretize(pulse_vals, tlist)
+    @test [evaluate(control_vals, tlist, n) for n = 1:N] ≈ pulse_vals
+end
