@@ -8,7 +8,9 @@ using QuantumPropagators.Interfaces: check_amplitude, check_control
 using QuantumPropagators.Shapes: flattop
 using QuantumPropagators.Amplitudes: LockedAmplitude, ShapedAmplitude, GuidedAmplitude
 using QuantumPropagators.Controls: evaluate, get_controls, substitute, t_mid
-using QuantumPropagators.Controls: discretize_on_midpoints
+using QuantumPropagators.Controls: discretize, discretize_on_midpoints
+using QuantumPropagators.Generators: hamiltonian
+using QuantumPropagators: propagate, Cheby
 
 @testset "LockedAmplitude" begin
 
@@ -543,5 +545,64 @@ end
         captured.value.msg,
         "vector control can only be evaluated with (tlist, n)"
     )
+
+end
+
+
+@testset "substitute control on tlist" begin
+
+    # The `optimized_controls` of an optimization are defined on the points of
+    # the time grid, but the shape and guide are on the midpoints
+
+    tlist = collect(range(0, 10, length = 101))
+    N = length(tlist) - 1
+    S(t) = flattop(t, T = 10, t_rise = 2, func = :blackman)
+    G(t) = 0.1 * S(t)
+    ϵ_opt_mid = discretize_on_midpoints(t -> cos(3t), tlist)
+    ϵ_opt = discretize(ϵ_opt_mid, tlist)
+    @test length(ϵ_opt) == N + 1
+
+    σ̂_z = ComplexF64[1 0; 0 -1]
+    σ̂_x = ComplexF64[0 1; 1 0]
+    σ̂_y = ComplexF64[0 -1im; 1im 0]
+    Ψ₀ = ComplexF64[1, 0]
+
+    for ampl in (
+        ShapedAmplitude(t -> 1.0, tlist; shape = S),
+        GuidedAmplitude(t -> 1.0, tlist; guide = G, shape = S),
+    )
+        ϵ = ampl.control
+        ampl_opt = substitute(ampl, IdDict(ϵ => ϵ_opt))
+        ampl_mid = substitute(ampl, IdDict(ϵ => ϵ_opt_mid))
+        @test check_amplitude(ampl_opt; tlist)
+        @test [evaluate(ampl_opt, tlist, n) for n = 1:N] ≈ Array(ampl_mid)
+        @test Array(ampl_opt) ≈ Array(ampl_mid)
+
+        # A control that occurs multiple times must still be a single control
+        H = hamiltonian(σ̂_z, (σ̂_x, ampl), (σ̂_y, ampl))
+        H_opt = substitute(H, IdDict(ϵ => ϵ_opt))
+        H_mid = substitute(H, IdDict(ϵ => ϵ_opt_mid))
+        @test length(get_controls(H_opt)) == 1
+        @test get_controls(H_opt)[1] === ϵ_opt
+        Ψ_opt = propagate(Ψ₀, H_opt, tlist; method = Cheby)
+        Ψ_mid = propagate(Ψ₀, H_mid, tlist; method = Cheby)
+        @test Ψ_opt ≈ Ψ_mid
+
+        # Any other length is still an error
+        for n in (N - 1, N + 2)
+            captured = IOCapture.capture(rethrow = Union{}) do
+                substitute(ampl, IdDict(ϵ => ones(n)))
+            end
+            @test captured.error
+            @test contains(captured.value.msg, "must")
+            @test contains(captured.value.msg, "have the same length")
+        end
+    end
+
+    # only the guide is a vector
+    ampl = GuidedAmplitude(t -> 1.0; guide = discretize_on_midpoints(G, tlist), shape = S)
+    ampl_opt = substitute(ampl, IdDict(ampl.control => ϵ_opt))
+    ampl_mid = substitute(ampl, IdDict(ampl.control => ϵ_opt_mid))
+    @test [evaluate(ampl_opt, tlist, n) for n = 1:N] ≈ [evaluate(ampl_mid, tlist, n) for n = 1:N]
 
 end
