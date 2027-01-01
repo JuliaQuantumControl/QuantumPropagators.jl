@@ -19,6 +19,8 @@ Also see the [GitHub Releases](https://github.com/JuliaQuantumControl/QuantumPro
 * Fixed: `evaluate(generator::Generator, args...)` is type-stable when the amplitudes have a concrete type, which makes it more than 10 times faster, with no allocations beyond the resulting `Operator`. Real and complex coefficients are still promoted to a common type [[#152]]
 * Fixed: The not-in-place time-continuous propagation with `method = OrdinaryDiffEq` (e.g., for states that are `SVector`s) evaluates the generator without type instabilities [[#152]]
 * Fixed: `evaluate!(op, generator, tlist, n)`, which piecewise-constant propagators call at every time step, allocated on every call (80 bytes for a static matrix, about 300 bytes for a `Generator`). All built-in `evaluate` and `evaluate!` methods now specialize on their positional arguments, so the in-place evaluation of the built-in generator types does not allocate [[#153]]
+* Fixed: Propagation with `method=Cheby` could silently lose precision for a control that changes strongly from one interval of the time grid to the next, e.g., a pulse with random values. The default `control_ranges` were the extrema of the control on the points of `tlist`, where the values of neighboring intervals are averaged, so the spectral range could be too small. They are now the extrema of the values that are actually propagated, including the values in `parameters`, if given [[#154], [#157]]
+* Fixed: `init_prop` for the piecewise-constant propagators evaluates each control only once on the time grid, instead of two times, or three times for `method=Cheby` [[#154], [#157]]
 
 
 ## [v0.10.0] — 2026-11-27
@@ -330,3 +332,5 @@ Initial public release
 [#151]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/151
 [#152]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/issues/152
 [#153]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/153
+[#154]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/issues/154
+[#157]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/157

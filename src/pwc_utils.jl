@@ -27,7 +27,7 @@
 # functions defined in this file are always called explicitly, not implicitly
 # via dispatch on PiecewisePropagator.
 
-using .Controls: discretize, discretize_on_midpoints, evaluate, evaluate!
+using .Controls: discretize_on_midpoints, evaluate, evaluate!
 
 
 function _pwc_process_parameters(parameters, controls, tlist)
@@ -75,14 +75,20 @@ function _pwc_set_t!(propagator::PiecewisePropagator, t)
 end
 
 
-function _pwc_get_max_genop(generator, controls, tlist)
-    controlvals = [discretize(control, tlist) for control in controls]
+# The ranges of the values in `parameters`, as returned by
+# `_pwc_process_parameters`, i.e., the values that the propagation uses
+function _pwc_get_control_ranges(controls, parameters)
+    return IdDict(control => Float64.(extrema(parameters[control])) for control in controls)
+end
+
+
+function _pwc_get_max_genop(generator, controls, parameters, tlist)
     # TODO: this does not take into account explicit time dependencies (control
     # amplitude ≠ control function). For now, we just take any explicit time
     # dependency in the middle of the time grid.
     n = length(tlist) ÷ 2
     max_vals =
-        IdDict(control => maximum(controlvals[i]) for (i, control) in enumerate(controls))
+        IdDict(control => Float64(maximum(parameters[control])) for control in controls)
     return evaluate(generator, tlist, n; vals_dict = max_vals)
 end
 

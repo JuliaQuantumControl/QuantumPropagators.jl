@@ -95,9 +95,8 @@ function init_prop(
 )
     tlist = convert(Vector{Float64}, tlist)
     controls = get_controls(generator)
-    G = _pwc_get_max_genop(generator, controls, tlist)
-
     parameters = _pwc_process_parameters(parameters, controls, tlist)
+    G = _pwc_get_max_genop(generator, controls, parameters, tlist)
     timing_data = TimerOutput()
 
     n = 1

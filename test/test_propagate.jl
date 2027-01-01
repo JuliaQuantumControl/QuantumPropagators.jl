@@ -4,7 +4,7 @@
 
 using Test
 using QuantumPropagators
-using QuantumPropagators: Cheby
+using QuantumPropagators: Cheby, Newton, ExpProp
 using QuantumPropagators.Storage
 using ExponentialUtilities
 using LinearAlgebra
@@ -164,4 +164,29 @@ end
     @test (norm(Ψ1) - 1.0) < 1e-12
     Ψ2 = propagate(Ψ0, generator, tlist, method = :cheby)
     @test norm(Ψ1 - Ψ2) < 1e-10
+end
+
+
+@testset "Controls are discretized once" begin
+
+    # `init_prop` should evaluate a control exactly once per time interval
+
+    Ĥ₀ = Matrix{ComplexF64}(Diagonal([0, 1, 2, 3]))
+    Ĥ₁ = Matrix{ComplexF64}(SymTridiagonal(zeros(4), ones(3)))
+    Ψ₀ = ComplexF64[1, 0, 0, 0]
+    tlist = collect(range(0, 1, length = 11))
+    n_calls = Ref(0)
+    function ϵ(t)
+        n_calls[] += 1
+        return sin(t)
+    end
+    generator = hamiltonian(Ĥ₀, (Ĥ₁, ϵ))
+
+    for (method, inplace) in
+        [(Cheby, true), (Newton, true), (ExpProp, true), (ExponentialUtilities, false),]
+        n_calls[] = 0
+        init_prop(Ψ₀, generator, tlist; method, inplace)
+        @test n_calls[] == length(tlist) - 1
+    end
+
 end

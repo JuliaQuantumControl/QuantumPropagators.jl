@@ -105,9 +105,8 @@ function init_prop(
     end
     tlist = convert(Vector{Float64}, tlist)
     controls = get_controls(generator)
-    G = _pwc_get_max_genop(generator, controls, tlist)
-
     parameters = _pwc_process_parameters(parameters, controls, tlist)
+    G = _pwc_get_max_genop(generator, controls, parameters, tlist)
     timing_data = TimerOutput()
     wrk = ExpProp.ExpPropWrk(convert(convert_state, state); _timing_data = timing_data)
     n = 1
