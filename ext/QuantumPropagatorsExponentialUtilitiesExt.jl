@@ -12,6 +12,7 @@ using QuantumPropagators:
     QuantumPropagators,
     ExponentialUtilitiesPropagator,
     _pwc_get_max_genop,
+    _pwc_init_vals_dict,
     _pwc_get_genop,
     _pwc_set_genop!,
     _pwc_advance_time!,
@@ -163,8 +164,10 @@ function init_prop(
     KST = typeof(Ks)
     CT = typeof(cache)
     BT = typeof(buffer)
+    vals_dict = _pwc_init_vals_dict(controls)
+    VT = typeof(vals_dict)
 
-    return ExponentialUtilitiesPropagator{GT,OT,ST,KST,CT,BT}(
+    return ExponentialUtilitiesPropagator{GT,OT,ST,KST,CT,BT,VT}(
         generator,
         inplace ? copy(state) : state,
         t,
@@ -172,6 +175,7 @@ function init_prop(
         tlist,
         parameters,
         controls,
+        vals_dict,
         G,
         Ks,
         cache,

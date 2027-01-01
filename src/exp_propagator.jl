@@ -11,7 +11,8 @@ using TimerOutputs: reset_timer!, @timeit_debug, TimerOutput
 
 This is a [`PWCPropagator`](@ref).
 """
-mutable struct ExpPropagator{GT,OT,ST,WT<:ExpProp.ExpPropWrk} <: PWCPropagator
+mutable struct ExpPropagator{GT,OT,ST,WT<:ExpProp.ExpPropWrk,VT<:_PWCValsDict} <:
+               PWCPropagator
     const generator::GT
     state::ST
     t::Float64  # time at which current `state` is defined
@@ -19,6 +20,7 @@ mutable struct ExpPropagator{GT,OT,ST,WT<:ExpProp.ExpPropWrk} <: PWCPropagator
     const tlist::Vector{Float64}
     parameters::AbstractDict
     controls
+    const vals_dict::VT  # values of the controls in the current interval
     genop::OT
     const wrk::WT
     backward::Bool
@@ -119,7 +121,9 @@ function init_prop(
     OT = typeof(G)
     ST = typeof(state)
     WT = typeof(wrk)
-    return ExpPropagator{GT,OT,ST,WT}(
+    vals_dict = _pwc_init_vals_dict(controls)
+    VT = typeof(vals_dict)
+    return ExpPropagator{GT,OT,ST,WT,VT}(
         generator,
         inplace ? copy(state) : state,
         t,
@@ -127,6 +131,7 @@ function init_prop(
         tlist,
         parameters,
         controls,
+        vals_dict,
         G,
         wrk,
         backward,

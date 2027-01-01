@@ -12,7 +12,7 @@ using .Generators: Operator, ScaledOperator
 
 This is a [`PWCPropagator`](@ref).
 """
-mutable struct ChebyPropagator{GT,OT,ST} <: PWCPropagator
+mutable struct ChebyPropagator{GT,OT,ST,VT<:_PWCValsDict} <: PWCPropagator
     const generator::GT
     state::ST
     t::Float64  # time at which current `state` is defined
@@ -20,6 +20,7 @@ mutable struct ChebyPropagator{GT,OT,ST} <: PWCPropagator
     const tlist::Vector{Float64}
     parameters::AbstractDict
     controls
+    const vals_dict::VT  # values of the controls in the current interval
     control_ranges::AbstractDict
     genop::OT
     wrk::Cheby.ChebyWrk{ST,Vector{Float64},Float64}
@@ -170,7 +171,9 @@ function init_prop(
     GT = typeof(generator)
     OT = typeof(G)
     ST = typeof(state)
-    return ChebyPropagator{GT,OT,ST}(
+    vals_dict = _pwc_init_vals_dict(controls)
+    VT = typeof(vals_dict)
+    return ChebyPropagator{GT,OT,ST,VT}(
         generator,
         inplace ? copy(state) : state,
         t,
@@ -178,6 +181,7 @@ function init_prop(
         tlist,
         parameters,
         controls,
+        vals_dict,
         control_ranges,
         G,
         wrk,
