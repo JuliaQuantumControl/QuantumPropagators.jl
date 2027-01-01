@@ -8,6 +8,9 @@ using QuantumPropagators
 using QuantumPropagators.Cheby
 using QuantumPropagators.Amplitudes: ShapedAmplitude
 using QuantumPropagators.Controls: evaluate
+using QuantumPropagators: ExpProp
+using QuantumControlTestUtils.RandomObjects: random_matrix, random_state_vector
+using StableRNGs: StableRNG
 
 @testset "random state" begin
 
@@ -162,5 +165,42 @@ end
         E_max = 1.0
     )
     @test propagator.check_normalization
+
+end
+
+
+@testset "control ranges for a rough pulse" begin
+
+    # The sign of the pulse alternates between the intervals of the time grid,
+    # so averaging neighboring intervals gives values close to zero. The
+    # spectral range must be based on the values on the intervals, which are the
+    # values that the propagation uses.
+
+    rng = StableRNG(2069991316)
+    N = 10
+    Ĥ₀ = random_matrix(N; hermitian = true, spectral_radius = 1.0, rng)
+    Ĥ₁ = random_matrix(N; hermitian = true, spectral_radius = 20.0, rng)
+    Ψ₀ = random_state_vector(N; rng)
+    tlist = collect(range(0, 50, length = 51))
+    N_T = length(tlist) - 1
+    pulse = [(n in (1, N_T)) ? 0.0 : (-1.0)^n for n = 1:N_T]
+
+    Ĥ = hamiltonian(Ĥ₀, (Ĥ₁, pulse))
+    Ψ_expected = propagate(Ψ₀, Ĥ, tlist; method = ExpProp)
+    for inplace in (true, false)
+        propagator = init_prop(Ψ₀, Ĥ, tlist; method = Cheby, inplace)
+        @test propagator.control_ranges[pulse] == (-1.0, 1.0)
+        Ψ = propagate(Ψ₀, Ĥ, tlist; method = Cheby, inplace)
+        @test norm(Ψ - Ψ_expected) < 1e-10
+    end
+
+    # If `parameters` are given, they determine the range, not the control
+    ϵ(t) = 0.0
+    Ĥ = hamiltonian(Ĥ₀, (Ĥ₁, ϵ))
+    parameters = IdDict(ϵ => pulse)
+    propagator = init_prop(Ψ₀, Ĥ, tlist; method = Cheby, parameters)
+    @test propagator.control_ranges[ϵ] == (-1.0, 1.0)
+    Ψ = propagate(Ψ₀, Ĥ, tlist; method = Cheby, parameters)
+    @test norm(Ψ - Ψ_expected) < 1e-10
 
 end

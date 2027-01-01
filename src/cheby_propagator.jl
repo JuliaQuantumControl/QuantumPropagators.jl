@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-using .Controls: get_controls, evaluate, discretize
+using .Controls: get_controls, evaluate
 using .Interfaces: supports_inplace
 using TimerOutputs: reset_timer!, @timeit_debug, TimerOutput
 using LinearAlgebra: ishermitian, norm
@@ -66,10 +66,14 @@ initializes a [`ChebyPropagator`](@ref).
   [`get_controls`](@ref QuantumPropagators.Controls.get_controls)) to a tuple
   of min/max values. The Chebychev coefficients will be calculated based on a
   spectral envelope that assumes that each control can take arbitrary values
-  within the min/max range. If not given, the ranges are determined
-  automatically. Specifying manual control ranges can be useful when the the
-  control amplitudes (`parameters`) may change during the propagation, e.g. in
-  a sequential-update control scheme.
+  within the min/max range. If not given, the range of each control is the
+  minimum and maximum of the pulse values used in the propagation. These are
+  the values in `parameters`, if that argument is given, or otherwise the
+  values of the control on the intervals of `tlist`, see
+  [`discretize_on_midpoints`](@ref
+  QuantumPropagators.Controls.discretize_on_midpoints). Specifying manual
+  control ranges can be useful when the control amplitudes (`parameters`) may
+  change during the propagation, e.g. in a sequential-update control scheme.
 * `specrange_method`: Method to pass to the [`specrange`](@ref
   QuantumPropagators.SpectralRange.specrange) function
 * `specrange_buffer`: An additional factor by which to enlarge the estimated
@@ -116,21 +120,16 @@ function init_prop(
 )
     tlist = convert(Vector{Float64}, tlist)
     controls = get_controls(generator)
-    controlvals = [discretize(control, tlist) for control in controls]
-
-    G = _pwc_get_max_genop(generator, controls, tlist)
+    parameters = _pwc_process_parameters(parameters, controls, tlist)
+    G = _pwc_get_max_genop(generator, controls, parameters, tlist)
     if check_normalization && _is_known_nonhermitian(G)
         @warn "Ignoring `check_normalization=true`: the check is only valid for a Hermitian generator" maxlog =
             1
         check_normalization = false
     end
 
-    parameters = _pwc_process_parameters(parameters, controls, tlist)
     if isnothing(control_ranges)
-        control_ranges = IdDict(
-            control => (minimum(controlvals[i]), maximum(controlvals[i])) for
-            (i, control) in enumerate(controls)
-        )
+        control_ranges = _pwc_get_control_ranges(controls, parameters)
     else  # check that control_ranges is a dict `control => (E_min, E_max)`
         for control ∈ controls
             @assert control ∈ keys(control_ranges)
