@@ -401,6 +401,18 @@ function evaluate(func::Function, t::Float64; vals_dict = _NO_VALS)
 end
 
 
+# The value `discretize_on_midpoints(control, tlist)[n]` for a `control` that is
+# defined on the points of `tlist`, without allocating the entire vector
+function _midpoint_value(control::Vector, n)
+    (n == length(control) - 1) && return control[end]
+    val = control[1]
+    for i = 2:n
+        val = 2 * control[i] - val
+    end
+    return val
+end
+
+
 function evaluate(control::Vector, tlist::Vector, n::Int64; vals_dict = _NO_VALS)
     val = _lookup(vals_dict, control)
     if !(val isa _NotFound)
@@ -409,14 +421,7 @@ function evaluate(control::Vector, tlist::Vector, n::Int64; vals_dict = _NO_VALS
         if length(control) == length(tlist) - 1
             return control[n]
         elseif length(control) == length(tlist)
-            # convert to midpoint values
-            if n == 1
-                return control[1]
-            elseif n == length(tlist)
-                return control[n]
-            else
-                return 2 * control[n] - control[n-1]
-            end
+            return _midpoint_value(control, n)
         else
             error(
                 "control (length $(length(control))) must be discretized either on `tlist` (length $(length(tlist))) or on the midpoints of `tlist`"

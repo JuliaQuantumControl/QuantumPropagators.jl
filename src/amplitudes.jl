@@ -111,6 +111,28 @@ function substitute(ampl::CT, replacements) where {CT<:ControlAmplitude}
 end
 
 
+# Is `control` a vector of values on the points of the time grid, while the
+# vectors in `fields` are on the midpoints?
+#
+# This happens when substituting the `optimized_controls` of an optimization
+# result. We keep such a `control` as it is, instead of converting it to the
+# midpoints: a converted copy would be a different object in every amplitude
+# that contains the control, so `get_controls` would no longer recognize it as
+# a single control.
+function _is_control_on_tlist(control, fields...)
+    (control isa Vector) || return false
+    return any(v -> (v isa Vector) && (length(control) == length(v) + 1), fields)
+end
+
+
+# Convert `control` to the midpoints if it is on the points of the time grid
+function _control_on_midpoints(control::Vector{Float64}, shape::Vector{Float64})
+    _is_control_on_tlist(control, shape) || return control
+    # For a vector `control`, only the length of the time grid matters
+    return discretize_on_midpoints(control, 0:length(shape))
+end
+
+
 #### ShapedAmplitude ##########################################################
 
 
@@ -131,6 +153,11 @@ ampl = ShapedAmplitude(control, tlist; shape=shape)
 ```
 
 discretizes `control` and `shape` to the midpoints of `tlist`.
+
+In [`substitute`](@ref), the replacement for `control` may also be a vector of
+values defined on the points of the time grid, like the `optimized_controls` in
+the result of an optimization. It is evaluated on the midpoints according to
+[`discretize_on_midpoints`](@ref).
 """
 struct ShapedAmplitude{CT,ST} <: ControlAmplitude
     control::CT
@@ -198,12 +225,13 @@ end
 function substitute(ampl::ShapedAmplitude, replacements)
     ampl in keys(replacements) && return replacements[ampl]
     control = substitute(ampl.control, replacements)
-    return ShapedAmplitude(control; shape = ampl.shape, check = true)
+    check = !_is_control_on_tlist(control, ampl.shape)
+    return ShapedAmplitude(control; shape = ampl.shape, check)
 end
 
 
 Base.Array(ampl::ShapedAmplitude{Vector{Float64},Vector{Float64}}) =
-    ampl.control .* ampl.shape
+    _control_on_midpoints(ampl.control, ampl.shape) .* ampl.shape
 
 (ampl::ShapedAmplitude)(t::Float64) = ampl.shape(t) * ampl.control(t)
 
@@ -289,6 +317,11 @@ ampl = GuidedAmplitude(control, tlist; guide=guide, shape=shape)
 ```
 
 discretizes `control`, `shape`, and `guide` to the midpoints of `tlist`.
+
+In [`substitute`](@ref), the replacement for `control` may also be a vector of
+values defined on the points of the time grid, like the `optimized_controls` in
+the result of an optimization. It is evaluated on the midpoints according to
+[`discretize_on_midpoints`](@ref).
 """
 struct GuidedAmplitude{CT,ST,GT} <: ControlAmplitude
     control::CT
@@ -398,12 +431,13 @@ end
 function substitute(ampl::GuidedAmplitude, replacements)
     ampl in keys(replacements) && return replacements[ampl]
     control = substitute(ampl.control, replacements)
-    return GuidedAmplitude(control; shape = ampl.shape, guide = ampl.guide, check = true)
+    check = !_is_control_on_tlist(control, ampl.shape, ampl.guide)
+    return GuidedAmplitude(control; shape = ampl.shape, guide = ampl.guide, check)
 end
 
 
 Base.Array(ampl::GuidedAmplitude{Vector{Float64},Vector{Float64},Vector{Float64}}) =
-    ampl.guide .+ ampl.control .* ampl.shape
+    ampl.guide .+ _control_on_midpoints(ampl.control, ampl.shape) .* ampl.shape
 
 (ampl::GuidedAmplitude)(t::Float64) = ampl.guide(t) + ampl.shape(t) * ampl.control(t)
 

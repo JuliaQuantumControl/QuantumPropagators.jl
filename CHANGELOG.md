@@ -22,6 +22,8 @@ Also see the [GitHub Releases](https://github.com/JuliaQuantumControl/QuantumPro
 * Fixed: Propagation with `method=Cheby` could silently lose precision for a control that changes strongly from one interval of the time grid to the next, e.g., a pulse with random values. The default `control_ranges` were the extrema of the control on the points of `tlist`, where the values of neighboring intervals are averaged, so the spectral range could be too small. They are now the extrema of the values that are actually propagated, including the values in `parameters`, if given [[#154], [#157]]
 * Fixed: `init_prop` for the piecewise-constant propagators evaluates each control only once on the time grid, instead of two times, or three times for `method=Cheby` [[#154], [#157]]
 * Fixed: The piecewise-constant propagators (`Cheby`, `Newton`, `ExpProp`, `ExponentialUtilities`) built a new dict with the values of the controls in every time step, which dominated the runtime for small systems. They now look up the values without allocating memory. For a three-level system with static operators and two controls, a time step with `method=Cheby` is about 9 times faster [[#154], [#158]]
+* Fixed: `substitute` for a `ShapedAmplitude` or `GuidedAmplitude` whose shape or guide is a vector (e.g., when constructed with a `tlist`) threw an error if the replacement control was defined on the points of the time grid, like the `optimized_controls` in the result of an optimization [[#159]]
+* Fixed: `evaluate(control, tlist, n)` for a vector `control` defined on the points of `tlist` returned values that were inconsistent with `discretize_on_midpoints(control, tlist)`, except for the first two intervals. This did not affect the piecewise-constant propagators [[#159]]
 
 
 ## [v0.10.0] — 2026-11-27
@@ -336,3 +338,4 @@ Initial public release
 [#154]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/issues/154
 [#157]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/157
 [#158]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/158
+[#159]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/159
