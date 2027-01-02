@@ -21,8 +21,9 @@ NewtonWrk(v0, m_max=10)
 Workspace for the Newton-with-restarted-Arnoldi propagation routine.
 
 Initializes the workspace for the propagation of a vector `v0`, using a
-maximum Krylov dimension of `m_max` in each restart iteration. Note that
-`m_max` should be smaller than the length of `v0`.
+maximum Krylov dimension of `m_max` in each restart iteration. The value of
+`m_max` must be at least 3, and is automatically reduced to `length(v0) - 1`, or
+to `length(v0)` for a state with two or three elements.
 """
 mutable struct NewtonWrk{T}
     # arnoldi_vecs and v are pre-allocated for efficiency. Other values and
@@ -42,12 +43,14 @@ mutable struct NewtonWrk{T}
         if m_max <= 2
             error("Newton propagation requires m_max > 2")
         end
-        if m_max >= length(v0)
-            m_max = length(v0) - 1
-            if m_max <= 2
-                error("Newton propagation requires state dimension > 2")
-            end
+        N = length(v0)
+        if N < 2
+            error("Newton propagation requires state dimension > 1")
         end
+        # For `N ≤ 3`, the Krylov space is the full state space: restarting from
+        # a Krylov space with fewer than three dimensions does not converge
+        # reliably.
+        m_max = min(m_max, max(N - 1, min(N, 3)))
         new{T}(
             T[similar(v0) for _ = 1:(m_max+1)], # arnoldi_vecs
             similar(v0),                       # v

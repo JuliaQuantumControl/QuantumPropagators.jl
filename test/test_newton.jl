@@ -6,6 +6,8 @@ using Test
 using LinearAlgebra
 using QuantumPropagators
 using QuantumPropagators.Newton
+using QuantumPropagators: ExpProp
+using StableRNGs: StableRNG
 using QuantumControlTestUtils.RandomObjects: random_matrix, random_state_vector
 
 @testset "random Hermitian" begin
@@ -177,5 +179,45 @@ end
 
     # Comparison
     @test norm(ρ_out - ρ_out_expected) < precision
+
+end
+
+
+@testset "small systems" begin
+
+    rng = StableRNG(2718281)
+
+    for N in (2, 3, 4), hermitian in (true, false), ρ in (0.01, 1.0, 10.0)
+        H = random_matrix(N; spectral_radius = ρ, hermitian, rng)
+        Ψ₀ = random_state_vector(N; rng)
+        Ψ = copy(Ψ₀)
+        newton!(Ψ, H, 0.5, NewtonWrk(Ψ₀))
+        @test norm(Ψ - exp(-im * H * 0.5) * Ψ₀) < 1e-10 * norm(Ψ)
+    end
+
+    # Degenerate levels, and an initial eigenstate: the Krylov space has fewer
+    # dimensions than the state space
+    Ψ₀ = ComplexF64[0.6, 0.0, 0.8im]
+    for H in (diagm(ComplexF64[1, 1, 2]), diagm(ComplexF64[1, 2, 1]))
+        Ψ = copy(Ψ₀)
+        newton!(Ψ, H, 0.5, NewtonWrk(Ψ₀))
+        @test norm(Ψ - exp(-im * H * 0.5) * Ψ₀) < 1e-12
+    end
+
+    for N in (2, 3)
+        H = hamiltonian(
+            random_matrix(N; spectral_radius = 1.0, hermitian = true, rng),
+            (random_matrix(N; spectral_radius = 1.0, hermitian = true, rng), t -> cos(t))
+        )
+        Ψ₀ = random_state_vector(N; rng)
+        tlist = collect(range(0, 10; length = 101))
+        Ψ = propagate(Ψ₀, H, tlist; method = Newton)
+        @test norm(Ψ - propagate(Ψ₀, H, tlist; method = ExpProp)) < 1e-10
+    end
+
+    msg = "Newton propagation requires state dimension > 1"
+    @test_throws ErrorException(msg) NewtonWrk(ComplexF64[1])
+    msg = "Newton propagation requires m_max > 2"
+    @test_throws ErrorException(msg) NewtonWrk(ComplexF64[1, 0, 0]; m_max = 2)
 
 end
