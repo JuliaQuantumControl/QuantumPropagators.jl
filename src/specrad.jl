@@ -30,7 +30,8 @@ specrange(H, method; kwargs...)
 for the different methods.
 
 The default `method=:auto` chooses the best method for the given `H`. This is
-`:diag` for small matrices, and `:arnoldi` otherwise. If both `E_min` and
+`:diag` for small matrices, and `:arnoldi` otherwise. If `H` cannot be converted
+to an `Array` and the `kwargs` contain a `state`, it is always `:arnoldi`. If both `E_min` and
 `E_max` are given in the `kwargs`, those will be returned directly
 (`method=:manual`).
 
@@ -51,7 +52,10 @@ function specrange(H, method::Val{:auto}; kwargs...)
         return specrange(H, Val(:manual); kwargs...)
     end
     if hasmethod(size, (typeof(H),))
-        if size(H)[1] <= 32
+        # Without an `Array(H)`, `:diag` applies `H` to a `Vector`. A given `state`
+        # may be of the only type that `H` can be applied to.
+        can_diagonalize = _has_array(H) || !haskey(kwargs, :state)
+        if size(H)[1] <= 32 && can_diagonalize
             # TODO: benchmark what a good cross-over point from exact
             # diagonalization to Arnoldi is
             return specrange(H, Val(:diag); kwargs...)
@@ -134,10 +138,12 @@ function specrange(H, method::Val{:diag}; kwargs...)
 end
 
 
-# Whether `Array(H)` works. There are additional methods for the lazy types in
-# the `Generators` submodule, which always have a method for `Array`, but which
-# can only be converted if all of their terms can.
+# Whether there is a method for `Array(H)`, or `Array{T}(H)`. The lazy types in
+# the `Generators` submodule always have a method for `Array`, but can only be
+# converted if all of their terms can. They have additional methods that check the
+# terms recursively.
 _has_array(H) = hasmethod(Array, (typeof(H),))
+_has_array(H, ::Type{T}) where {T} = hasmethod(Array{T}, (typeof(H),))
 
 
 # The matrix of an operator that only implements `size` and `mul!`

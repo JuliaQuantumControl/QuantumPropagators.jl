@@ -292,8 +292,9 @@ end
 Base.Array{T}(O::ScaledOperator{CT,OT}) where {T,CT,OT} = O.coeff * Array{T}(O.operator)
 Base.Array(O::ScaledOperator) = Array{eltype(O)}(O)
 
-_has_array(O::Operator) = all(op -> hasmethod(Array{eltype(O)}, (typeof(op),)), O.ops)
-_has_array(O::ScaledOperator) = _has_array(O.operator)
+_has_array(O::Union{Operator,ScaledOperator}) = _has_array(O, eltype(O))
+_has_array(O::Operator, ::Type{T}) where {T} = all(op -> _has_array(op, T), O.ops)
+_has_array(O::ScaledOperator, ::Type{T}) where {T} = _has_array(O.operator, T)
 
 
 Base.size(O::ScaledOperator) = size(O.operator)

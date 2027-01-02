@@ -267,6 +267,10 @@ QuantumPropagators.Interfaces.supports_inplace(::Type{MatrixFreeOperator}) = tru
             (A₀, H₀),
             (Operator([A₀, A₁], [0.3]), H₀ + 0.3 * H₁),
             (ScaledOperator(2.0, Operator([A₀, A₁], [0.3])), 2.0 * H₀ + 0.6 * H₁),
+            (
+                Operator([ScaledOperator(2.0, A₀), ScaledOperator(3.0, A₁)], [0.3]),
+                2.0 * H₀ + 0.9 * H₁
+            ),
         ]
             evals = eigvals(Hermitian(H))
             for method in (:auto, :diag)
@@ -289,5 +293,69 @@ QuantumPropagators.Interfaces.supports_inplace(::Type{MatrixFreeOperator}) = tru
         @test norm(Ψ - Ψ_expected) < 1e-10
 
     end
+
+end
+
+
+@testset "nested matrix-free operators" begin
+
+    rng = StableRNG(1207363)
+    N = 8
+    tlist = collect(range(0, 10; length = 101))
+    ϵ(t) = cos(t)
+    H₀, H₁, H₂ =
+        [Matrix(random_matrix(N; hermitian = true, spectral_radius = 1.0, rng)) for _ = 1:3]
+    A₀, A₁, A₂ = MatrixFreeOperator.((H₀, H₁, H₂))
+    drift = hamiltonian(A₀, (A₁, 0.3); check = false)
+    control = hamiltonian(A₂, (A₁, 0.5); check = false)
+    Ψ₀ = random_state_vector(N; rng)
+    Ψ = propagate(
+        Ψ₀,
+        hamiltonian(drift, (control, ϵ); check = false),
+        tlist;
+        method = Cheby,
+        inplace = true,
+        check = false
+    )
+    H = hamiltonian(H₀ + 0.3 * H₁, (H₂ + 0.5 * H₁, ϵ))
+    Ψ_expected = propagate(Ψ₀, H, tlist; method = ExpProp)
+    @test norm(Ψ - Ψ_expected) < 1e-10
+
+end
+
+
+# A state that is not an `AbstractVector`, and an operator that can only be
+# applied to this type of state
+struct CustomState
+    data::Vector{ComplexF64}
+end
+
+Base.similar(Ψ::CustomState) = CustomState(similar(Ψ.data))
+Base.copyto!(Φ::CustomState, Ψ::CustomState) = (copyto!(Φ.data, Ψ.data); Φ)
+LinearAlgebra.norm(Ψ::CustomState) = norm(Ψ.data)
+LinearAlgebra.dot(Φ::CustomState, Ψ::CustomState) = dot(Φ.data, Ψ.data)
+LinearAlgebra.lmul!(α::Number, Ψ::CustomState) = (lmul!(α, Ψ.data); Ψ)
+LinearAlgebra.axpy!(α::Number, Φ::CustomState, Ψ::CustomState) =
+    (axpy!(α, Φ.data, Ψ.data); Ψ)
+
+struct CustomStateOperator
+    matrix::Matrix{ComplexF64}
+end
+
+Base.size(A::CustomStateOperator) = size(A.matrix)
+LinearAlgebra.mul!(Φ::CustomState, A::CustomStateOperator, Ψ::CustomState) =
+    (mul!(Φ.data, A.matrix, Ψ.data); Φ)
+
+
+@testset "matrix-free operator for a custom state" begin
+
+    rng = StableRNG(98341)
+    N = 8
+    H = Matrix(random_matrix(N; hermitian = true, spectral_radius = 1.0, rng))
+    evals = eigvals(Hermitian(H))
+    state = CustomState(random_state_vector(N; rng))
+    E_min, E_max = specrange(CustomStateOperator(H); state)
+    @test E_min < evals[begin] + 1e-12
+    @test E_max > evals[end] - 1e-12
 
 end
