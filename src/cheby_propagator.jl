@@ -95,7 +95,9 @@ initializes a [`ChebyPropagator`](@ref).
   generator with a real spectrum: a gradient generator has one, but, e.g., the
   Liouvillian of a dissipative system does not.
 * `uniform_dt_tolerance=1e-12`: How much the intervals of `tlist` are allowed
-  to vary while still being considered constant.
+  to vary while still being considered constant, relative to the length of the
+  first interval. Deviations due to the rounding of the values in `tlist` are
+  always allowed.
 * `specrange_kwargs`: All further keyword arguments are passed to the
   [`specrange`](@ref QuantumPropagators.SpectralRange.specrange) function. Most
   notably, with the default `specrange_method=:auto` (or

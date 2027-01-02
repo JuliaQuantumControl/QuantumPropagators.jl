@@ -204,3 +204,20 @@ end
     @test norm(Ψ - Ψ_expected) < 1e-10
 
 end
+
+
+@testset "independence of the unit of time" begin
+
+    Ψ₀ = ComplexF64[1, 0]
+    function final_state(unit)
+        Ĥ₀ = ComplexF64[1 0; 0 -1] / unit
+        Ĥ₁ = ComplexF64[0 1; 1 0] / unit
+        tlist = collect(range(0.0, 0.7 * unit / 3; length = 11))
+        return propagate(Ψ₀, hamiltonian(Ĥ₀, (Ĥ₁, t -> 0.5)), tlist; method = Cheby)
+    end
+    Ψ_expected = exp(-1im * ComplexF64[1 0.5; 0.5 -1] * 0.7 / 3) * Ψ₀
+    for unit in (1e-9, 1.0, 1e9)
+        @test norm(final_state(unit) - Ψ_expected) < 1e-12
+    end
+
+end
