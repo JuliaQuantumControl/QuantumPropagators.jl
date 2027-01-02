@@ -94,8 +94,11 @@ initializes a [`ChebyPropagator`](@ref).
   rounding errors. Note that the Chebychev propagation itself requires a
   generator with a real spectrum: a gradient generator has one, but, e.g., the
   Liouvillian of a dissipative system does not.
-* `uniform_dt_tolerance=1e-12`: How much the intervals of `tlist` are allowed
-  to vary while still being considered constant.
+* `uniform_dt_tolerance=1e-9`: How much the intervals of `tlist` are allowed
+  to vary while still being considered constant, relative to the length of the
+  first interval. Deviations of a few `eps(t_max)`, where `t_max` is the largest
+  absolute value in `tlist`, are always allowed, since they result from rounding
+  the values in `tlist`.
 * `specrange_kwargs`: All further keyword arguments are passed to the
   [`specrange`](@ref QuantumPropagators.SpectralRange.specrange) function. Most
   notably, with the default `specrange_method=:auto` (or
@@ -116,7 +119,7 @@ function init_prop(
     specrange_buffer = 0.01,
     cheby_coeffs_limit = 1e-12,
     check_normalization = false,
-    uniform_dt_tolerance = 1e-12,
+    uniform_dt_tolerance = 1e-9,
     specrange_kwargs...
 )
     tlist = convert(Vector{Float64}, tlist)
@@ -348,7 +351,7 @@ function reinit_prop!(
         δ = propagator.specrange_buffer * Δ
         E_min = E_min - δ / 2
         Δ = Δ + δ
-        dt = float(tlist[2] - tlist[1])
+        dt = wrk.dt
         propagator.control_ranges = control_ranges
         wrk = Cheby.ChebyWrk(state, Δ, E_min, dt; limit = wrk.limit)
     else

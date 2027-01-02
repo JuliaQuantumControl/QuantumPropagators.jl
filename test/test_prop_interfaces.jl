@@ -414,4 +414,29 @@ end
         warn = true
     )
 
+    # A deviation of 1e-6 is not uniform in any unit of time
+    for unit in (1e-12, 1.0, 1e9)
+        tlist = collect(range(0.0, 1.0; length = 11)) .* unit
+        tlist[5] += 1e-7 * unit
+        @test QuantumPropagators._get_uniform_dt(tlist) === nothing
+        @test QuantumPropagators._get_uniform_dt(tlist; tol = 1e-5) ≈ 0.1 * unit
+    end
+
+end
+
+
+@testset "_get_uniform_dt uniform" begin
+
+    for unit in (1e-12, 1.0, 1e9), t₀ in (0.0, -0.3, 10.0), nt in (11, 10_001)
+        tlist = collect(range(t₀, t₀ + 0.7 / 3; length = nt)) .* unit
+        dt = (0.7 / 3) * unit / (nt - 1)
+        for grid in (tlist, accumulate(+, [t₀ * unit; fill(dt, nt - 1)]))
+            @test QuantumPropagators._get_uniform_dt(grid) ≈ dt rtol = 1e-8
+        end
+        @test QuantumPropagators._get_uniform_dt(reverse(tlist)) ≈ -dt rtol = 1e-8
+    end
+
+    @test QuantumPropagators._get_uniform_dt([0.0, 1.0, 2.0, Inf]) === nothing
+    @test QuantumPropagators._get_uniform_dt([0.0, 1.0, NaN, 3.0]) === nothing
+
 end
