@@ -40,7 +40,7 @@ using QuantumPropagators: ExpProp, init_prop, prop_step!, set_state!, set_t!
                 abstol = 1e-10,
                 reltol = 1e-10
             )
-            @test norm(Ψ - Ψ_expected) < 1e-8
+            @test norm(Ψ - Ψ_expected) < 1e-9
         end
     end
 
