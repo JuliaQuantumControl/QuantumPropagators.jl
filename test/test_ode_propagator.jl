@@ -4,7 +4,7 @@
 
 using Test
 using LinearAlgebra
-using OrdinaryDiffEq: OrdinaryDiffEq, Tsit5, Vern9
+using OrdinaryDiffEq: OrdinaryDiffEq, DiscreteCallback, Tsit5, Vern9, add_tstop!
 using StableRNGs: StableRNG
 using QuantumControlTestUtils.RandomObjects: random_matrix, random_state_vector
 using QuantumPropagators
@@ -107,6 +107,58 @@ end
             prop_step!(propagator)
         end
         @test norm(propagator.state - expected.state) < 1e-10
+    end
+
+end
+
+
+@testset "mutated state" begin
+
+    Ĥ = hamiltonian(ComplexF64[0.5 0; 0 -0.5], (ComplexF64[0 1; 1 0], t -> cos(t)))
+    Ψ₀ = ComplexF64[1, 0]
+    Φ₀ = ComplexF64[0.6, 0.8im]
+    tlist = collect(range(0, 10; length = 51))
+
+    for pwc in (true, false)
+        kwargs = (; method = OrdinaryDiffEq, pwc, abstol = 1e-10, reltol = 1e-10)
+        expected = init_prop(Φ₀, Ĥ, tlist; kwargs...)
+        propagator = init_prop(Ψ₀, Ĥ, tlist; kwargs...)
+        copyto!(propagator.state, Φ₀)
+        set_state!(propagator, propagator.state)
+        for _ = 1:5
+            prop_step!(expected)
+            prop_step!(propagator)
+        end
+        @test norm(propagator.state - expected.state) < 1e-10
+    end
+
+end
+
+
+@testset "callbacks and tstops of the solver" begin
+
+    # The changes before the first step must not initialize the callbacks of the
+    # solver again, or remove any times added with `add_tstop!`
+
+    Ĥ = hamiltonian(ComplexF64[0.5 0; 0 -0.5], (ComplexF64[0 1; 1 0], t -> cos(t)))
+    tlist = collect(range(0, 1; length = 11))
+
+    for inplace in (true, false), pwc in (true, false)
+        initialized = Ref(0)
+        times = Float64[]
+        callback = DiscreteCallback(
+            (u, t, integrator) -> (push!(times, t); false),
+            integrator -> nothing;
+            initialize = (c, u, t, integrator) -> (initialized[] += 1)
+        )
+        Ψ₀ = ComplexF64[1, 0]
+        propagator =
+            init_prop(Ψ₀, Ĥ, tlist; method = OrdinaryDiffEq, inplace, pwc, callback)
+        add_tstop!(propagator.integrator, 0.05)
+        set_state!(propagator, ComplexF64[0, 1])
+        prop_step!(propagator)
+        @test initialized[] == 1
+        @test 0.05 ∈ times
     end
 
 end

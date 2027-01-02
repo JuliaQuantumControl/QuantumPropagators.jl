@@ -20,25 +20,42 @@ using QuantumPropagators.Interfaces: supports_inplace
 import QuantumPropagators: init_prop, reinit_prop!, prop_step!, set_state!, set_t!
 
 
-if isdefined(SciMLBase, :derivative_discontinuity!)
-    const _set_discontinuity_flag! = SciMLBase.derivative_discontinuity!
-else  # SciMLBase < 3 (OrdinaryDiffEq 6)
-    const _set_discontinuity_flag! = SciMLBase.u_modified!
-end
-
-
 # Tell the integrator that `f(u, p, t)` has changed discontinuously, because `u`,
 # `p`, or `t` were modified from the outside. Otherwise, FSAL methods like `Tsit5`
 # use the derivative at the end of the previous step as their first stage.
-function _derivative_discontinuity!(integrator)
-    if integrator.iter == 0
-        # Before the first step, older versions of OrdinaryDiffEq 6 ignore the
-        # flag, and use the derivative from the initialization
-        ODE.reinit!(integrator, integrator.u; t0 = integrator.t)
-    else
-        _set_discontinuity_flag!(integrator, true)
+@static if isdefined(SciMLBase, :derivative_discontinuity!)
+
+    function _derivative_discontinuity!(integrator)
+        SciMLBase.derivative_discontinuity!(integrator, true)
+        return nothing
     end
-    return nothing
+
+else  # SciMLBase < 3 (OrdinaryDiffEq 6)
+
+    # OrdinaryDiffEqCore was split off from OrdinaryDiffEq after version 6.62
+    const _initialize! = if isdefined(ODE, :OrdinaryDiffEqCore)
+        ODE.OrdinaryDiffEqCore.initialize!
+    else
+        ODE.initialize!
+    end
+
+    function _derivative_discontinuity!(integrator)
+        if integrator.iter == 0
+            # Before the first step, older versions of OrdinaryDiffEq 6 ignore the
+            # flag, and use the derivative from the initialization. A `reinit!`
+            # would also recalculate it, but it would initialize any callbacks of
+            # the solver for a second time.
+            if SciMLBase.isinplace(integrator.sol.prob)
+                copyto!(integrator.uprev, integrator.u)
+            else
+                integrator.uprev = integrator.u
+            end
+            _initialize!(integrator, integrator.cache)
+        end
+        SciMLBase.u_modified!(integrator, true)
+        return nothing
+    end
+
 end
 
 
@@ -275,8 +292,9 @@ function set_state!(propagator::ODEPropagator, state)
         else
             SciMLBase.set_u!(propagator.integrator, state)
         end
-        _derivative_discontinuity!(propagator.integrator)
     end
+    # Also for `state ≡ propagator.state`, which may have been mutated
+    _derivative_discontinuity!(propagator.integrator)
     return propagator.state
 end
 
