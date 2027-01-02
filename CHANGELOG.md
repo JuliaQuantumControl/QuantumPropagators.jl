@@ -22,7 +22,7 @@ Also see the [GitHub Releases](https://github.com/JuliaQuantumControl/QuantumPro
 * Fixed: Propagation with `method=Cheby` could silently lose precision for a control that changes strongly from one interval of the time grid to the next, e.g., a pulse with random values. The default `control_ranges` were the extrema of the control on the points of `tlist`, where the values of neighboring intervals are averaged, so the spectral range could be too small. They are now the extrema of the values that are actually propagated, including the values in `parameters`, if given [[#154], [#157]]
 * Fixed: `init_prop` for the piecewise-constant propagators evaluates each control only once on the time grid, instead of two times, or three times for `method=Cheby` [[#154], [#157]]
 * Fixed: The piecewise-constant propagators (`Cheby`, `Newton`, `ExpProp`, `ExponentialUtilities`) built a new dict with the values of the controls in every time step, which dominated the runtime for small systems. They now look up the values without allocating memory. For a three-level system with static operators and two controls, a time step with `method=Cheby` is about 9 times faster [[#154], [#158]]
-* Fixed: Propagation with `method=OrdinaryDiffEq` and `pwc=true` missed the requested tolerance for solvers that reuse the derivative at the end of one step in the next step (FSAL methods, like the default `Tsit5`). The first stage of every interval of the time grid used the control values of the previous interval. This also applied to the first step after `set_t!`, for `pwc=false`. The correct propagation takes one more evaluation of the right-hand side per interval [[#143], [#144]]
+* Fixed: Propagation with `method=OrdinaryDiffEq` and `pwc=true` missed the requested tolerance for solvers that reuse the derivative at the end of one step in the next step (FSAL methods, like the default `Tsit5`). The first stage of every interval of the time grid used the control values of the previous interval. This also applied to the first step after `set_t!`, for `pwc=false`, and, with older versions of `OrdinaryDiffEq`, to the first step of a propagation if the state or the pulse values were changed after the initialization. The correct propagation takes one more evaluation of the right-hand side per interval [[#143], [#144], [#160]]
 
 
 ## [v0.10.0] — 2026-11-27
@@ -339,3 +339,4 @@ Initial public release
 [#154]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/issues/154
 [#157]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/157
 [#158]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/158
+[#160]: https://github.com/JuliaQuantumControl/QuantumPropagators.jl/pull/160

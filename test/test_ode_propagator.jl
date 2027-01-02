@@ -8,7 +8,7 @@ using OrdinaryDiffEq: OrdinaryDiffEq, Tsit5, Vern9
 using StableRNGs: StableRNG
 using QuantumControlTestUtils.RandomObjects: random_matrix, random_state_vector
 using QuantumPropagators
-using QuantumPropagators: ExpProp, init_prop, prop_step!, set_t!
+using QuantumPropagators: ExpProp, init_prop, prop_step!, set_state!, set_t!
 
 
 @testset "accuracy for piecewise-constant controls" begin
@@ -69,6 +69,43 @@ end
             prop_step!(propagator)
         end
         @test propagator.t ≈ expected.t
+        @test norm(propagator.state - expected.state) < 1e-10
+    end
+
+end
+
+
+@testset "accuracy after changes before the first step" begin
+
+    # The propagator evaluates the derivative when it is initialized, and must
+    # not use that value after the state or the pulse have changed
+
+    Ĥ₀ = ComplexF64[0.5 0; 0 -0.5]
+    Ĥ₁ = ComplexF64[0 1; 1 0]
+    Ψ₀ = ComplexF64[1, 0]
+    Φ₀ = ComplexF64[0.6, 0.8im]
+    tlist = collect(range(0, 10; length = 51))
+    pulse = [2.0 * cos(1.3 * t) + 1.5 * sin(0.4 * t) for t in tlist[1:(end-1)]]
+    Ĥ = hamiltonian(Ĥ₀, (Ĥ₁, pulse))
+    Ĥ_new = hamiltonian(Ĥ₀, (Ĥ₁, -2 .* pulse))
+
+    for inplace in (true, false), backward in (false, true)
+        kwargs = (;
+            method = OrdinaryDiffEq,
+            pwc = true,
+            inplace,
+            backward,
+            abstol = 1e-10,
+            reltol = 1e-10
+        )
+        expected = init_prop(Φ₀, Ĥ_new, tlist; kwargs...)
+        propagator = init_prop(Ψ₀, Ĥ, tlist; kwargs...)
+        set_state!(propagator, Φ₀)
+        only(values(propagator.parameters)) .*= -2
+        for _ = 1:5
+            prop_step!(expected)
+            prop_step!(propagator)
+        end
         @test norm(propagator.state - expected.state) < 1e-10
     end
 
