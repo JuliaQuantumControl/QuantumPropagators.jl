@@ -8,6 +8,28 @@ using QuantumPropagators
 using QuantumPropagators.Newton
 using QuantumControlTestUtils.RandomObjects: random_matrix, random_state_vector
 
+@testset "eigenstates that are not normalized" begin
+
+    dt = 0.5
+    for λ in (2.0, 2.0 - 0.3im), c in (1.0, 3.0, 0.1im)
+        H = diagm(ComplexF64[1, λ, 3, 4])
+        Ψ₀ = ComplexF64[0, c, 0, 0]
+        Ψ = copy(Ψ₀)
+        newton!(Ψ, H, dt, NewtonWrk(Ψ₀))
+        @test norm(Ψ - exp(-im * λ * dt) * Ψ₀) < 1e-13
+    end
+
+    # A decaying eigenstate is normalized only in the first time step
+    λ = 2.0 - 0.3im
+    H = diagm(ComplexF64[1, λ, 3, 4])
+    Ψ₀ = ComplexF64[0, 1, 0, 0]
+    tlist = collect(range(0, 5; length = 11))
+    Ψ = propagate(Ψ₀, H, tlist; method = Newton)
+    @test norm(Ψ - exp(-im * λ * tlist[end]) * Ψ₀) < 1e-12
+
+end
+
+
 @testset "random Hermitian" begin
 
     SERIALIZATION = 0

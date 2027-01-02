@@ -291,9 +291,9 @@ function newton!(Ψ, H, dt, wrk; kwargs...)
             )
         end
         if m == 1 && s == 0
-            λ = β * Hess[1, 1]
-            # wrk.v is an eigenvec of H with eigenval Hess[1, 1],
-            # so Ψ is an eigenvec with eigenval λ, and f(H) Ψ = f(λ) Ψ
+            λ = Hess[1, 1]
+            # wrk.v = Ψ / β is an eigenvec of H dt with eigenval λ, and so is Ψ.
+            # Thus, f(H dt) Ψ = f(λ) Ψ, independent of the norm β
             lmul!(func(λ), Ψ)
             break
         end
