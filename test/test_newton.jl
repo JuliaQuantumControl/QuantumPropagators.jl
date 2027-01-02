@@ -215,9 +215,48 @@ end
         @test norm(Ψ - propagate(Ψ₀, H, tlist; method = ExpProp)) < 1e-10
     end
 
+    # A custom `func` takes only scalars, and always uses the Newton series
+    for N in (2, 3)
+        H = random_matrix(N; spectral_radius = 1.0, rng)
+        Ψ₀ = random_state_vector(N; rng)
+        Ψ = copy(Ψ₀)
+        newton!(Ψ, H, 0.5, NewtonWrk(Ψ₀); func = (z::Number -> exp(-1im * z)))
+        @test norm(Ψ - exp(-im * H * 0.5) * Ψ₀) < 1e-10 * norm(Ψ)
+    end
+
     msg = "Newton propagation requires state dimension > 1"
     @test_throws ErrorException(msg) NewtonWrk(ComplexF64[1])
     msg = "Newton propagation requires m_max > 2"
     @test_throws ErrorException(msg) NewtonWrk(ComplexF64[1, 0, 0]; m_max = 2)
+
+end
+
+
+@testset "coalescing eigenvalues" begin
+
+    # Matrices that cannot be diagonalized, like the effective Hamiltonian of a
+    # critically damped qubit
+
+    H_damped = ComplexF64[0 1; 1 -2im]
+    H_embedded = ComplexF64[0 1 0 0; 1 -2im 0 0; 0 0 1 0; 0 0 0 2]
+    H_jordan = ComplexF64[1 1 0; 0 1 1; 0 0 1]
+    for (H, Ψ₀) in (
+        (H_damped, ComplexF64[1, 0]),
+        (ComplexF64[0 1; 0 0], ComplexF64[0, 1]),
+        (H_jordan, ComplexF64[0, 0, 1]),
+        (H_embedded, ComplexF64[1, 0, 0, 0]),
+        (H_embedded, ComplexF64[0.5, 0.5, 0.5, 0.5]),
+    )
+        for dt in (0.01, 0.5, 2.0)
+            Ψ = copy(Ψ₀)
+            newton!(Ψ, H, dt, NewtonWrk(Ψ₀))
+            @test norm(Ψ - exp(-im * H * dt) * Ψ₀) < 1e-11
+        end
+    end
+
+    Ψ₀ = ComplexF64[1, 0]
+    tlist = collect(range(0, 5; length = 101))
+    Ψ = propagate(Ψ₀, H_damped, tlist; method = Newton)
+    @test norm(Ψ - propagate(Ψ₀, H_damped, tlist; method = ExpProp)) < 1e-12
 
 end

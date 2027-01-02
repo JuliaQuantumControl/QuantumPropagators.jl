@@ -221,6 +221,11 @@ function extend_newton_coeffs!(
 end
 
 
+# The default `func` in `newton!`. Unlike a custom `func`, it is known to also
+# accept a matrix.
+_exp_propagator(z) = exp(-1im * z)
+
+
 """
 ```julia
 newton!(Ψ, H, dt, wrk; func=(z -> exp(-1im*z)), norm_min=1e-14, relerr=1e-12,
@@ -239,7 +244,10 @@ Evaluate `Ψ = func(H*dt) Ψ` using a Newton-with-restarted-Arnoldi scheme.
 - `wkr`: Work array, initialized with [`NewtonWrk`](@ref)
 - `func`: The function to apply to `H dt`, taking a single (scalar)
   complex-valued argument `z` in place of `H dt`. The default `func`
-  is to evaluate the time evaluations operator for the Schrödinger equation
+  is to evaluate the time evaluations operator for the Schrödinger equation.
+  If the Krylov space is invariant under `H`, e.g., for a two-level system, the
+  default `func` is evaluated directly for the Hessenberg matrix, without a
+  Newton series
 - `norm_min`: the minimum norm at which to consider a state similar to `Ψ` as
   zero
 - `relerr`: The relative error defining the convergence condition for the
@@ -251,7 +259,7 @@ Evaluate `Ψ = func(H*dt) Ψ` using a Newton-with-restarted-Arnoldi scheme.
 All other keyword arguments are ignored.
 """
 function newton!(Ψ, H, dt, wrk; kwargs...)
-    func = get(kwargs, :func, z -> exp(-1im * z))
+    func = get(kwargs, :func, _exp_propagator)
     norm_min::Float64 = get(kwargs, :norm_min, 1e-14)
     relerr::Float64 = get(kwargs, :relerr, 1e-12)
     max_restarts::Int64 = get(kwargs, :max_restarts, 50)
@@ -298,6 +306,20 @@ function newton!(Ψ, H, dt, wrk; kwargs...)
             # wrk.v is an eigenvec of H with eigenval Hess[1, 1],
             # so Ψ is an eigenvec with eigenval λ, and f(H) Ψ = f(λ) Ψ
             lmul!(func(λ), Ψ)
+            break
+        end
+        # For a Krylov space that is invariant under `H`, `func(Hess)` is exact.
+        # The Newton series is not: its divided differences have large rounding
+        # errors if eigenvalues of `H` coalesce.
+        is_invariant =
+            (m == length(Ψ)) ||
+            (abs(Hess[m+1, m]) <= norm_min * norm(@view(Hess[1:m, 1:m])))
+        if s == 0 && func ≡ _exp_propagator && is_invariant
+            U = func(Hess[1:m, 1:m])
+            fill!(Ψ, 0)
+            for i = 1:m
+                axpy!(β * U[i, 1], wrk.arnoldi_vecs[i], Ψ)
+            end
             break
         end
         @timeit_debug wrk.timing_data "diagonalize_hessenberg_matrix" begin
