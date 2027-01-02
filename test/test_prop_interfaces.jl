@@ -436,4 +436,7 @@ end
         @test QuantumPropagators._get_uniform_dt(reverse(tlist)) ≈ -dt rtol = 1e-8
     end
 
+    @test QuantumPropagators._get_uniform_dt([0.0, 1.0, 2.0, Inf]) === nothing
+    @test QuantumPropagators._get_uniform_dt([0.0, 1.0, NaN, 3.0]) === nothing
+
 end

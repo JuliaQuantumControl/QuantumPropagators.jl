@@ -268,24 +268,26 @@ function init_prop(state, generator, tlist, method; kwargs...)
 end
 
 
-# The time step of a uniform `tlist`, or `nothing` if the time steps deviate from
-# the first one by more than the relative tolerance `tol`. Rounding the points of
-# a uniform grid to `Float64` causes deviations of a few `eps(t)`, which can exceed
-# `tol * dt` if there are many points. These are always allowed.
+# The average time step of a uniform `tlist`, or `nothing` if the time steps deviate
+# from the first one by more than the relative tolerance `tol`. Rounding the points
+# of a uniform grid to `Float64` causes deviations of a few `eps(t)`, which can
+# exceed `tol * dt`, e.g., if there are many points. These are always allowed. The
+# result is the average because the rounding error of a single time step would add up
+# over all steps of a propagation.
 function _get_uniform_dt(tlist::Vector; tol = 1e-12, warn = false)
     dt = float(tlist[2] - tlist[1])
     Δ_max = tol * abs(dt) + 8 * eps(float(maximum(abs, tlist)))
     for i = 2:(length(tlist)-1)
         dt_i = tlist[i+1] - tlist[i]
         Δ = abs(dt_i - dt)
-        if Δ > Δ_max
+        if !(Δ <= Δ_max)  # also for `NaN`
             if warn
                 @warn "Non-uniform time grid: dt = $(@sprintf("%.2e", dt_i)) in interval $i differs from the first dt=$(@sprintf("%.2e", dt)) by Δ = $(@sprintf("%.2e", Δ)) > $(@sprintf("%.2e", Δ_max)) (relative tolerance $(@sprintf("%.2e", tol)))"
             end
             return nothing
         end
     end
-    return dt
+    return (tlist[end] - tlist[1]) / (length(tlist) - 1)
 end
 
 

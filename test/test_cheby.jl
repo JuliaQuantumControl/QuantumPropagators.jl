@@ -221,3 +221,41 @@ end
     end
 
 end
+
+
+@testset "rounded time grids" begin
+
+    Ψ₀ = ComplexF64[1, 0]
+    Ĥ₀ = ComplexF64[1 0; 0 -1]
+    Ĥ₁ = ComplexF64[0 1; 1 0]
+    Ĥ = hamiltonian(Ĥ₀, (Ĥ₁, t -> 0.5))
+    Ψ_expected(T) = exp(-1im * (Ĥ₀ + 0.5 * Ĥ₁) * T) * Ψ₀
+
+    # With a large offset, the rounding error of the first time step must not add
+    # up over the entire propagation
+    for t₀ in (0.0, 1e5, 1e7)
+        tlist = collect(range(t₀, t₀ + 10; length = 1001))
+        propagator = init_prop(Ψ₀, Ĥ, tlist; method = Cheby)
+        for _ = 1:1000
+            prop_step!(propagator)
+        end
+        @test norm(propagator.state - Ψ_expected(10)) < 1e-11
+        # re-calculating the Chebychev coefficients must keep the time step
+        dt = propagator.wrk.dt
+        reinit_prop!(
+            propagator,
+            Ψ₀;
+            transform_control_ranges = (c, ϵ_min, ϵ_max, check) -> (-1.0, 1.0)
+        )
+        @test propagator.wrk.dt == dt
+    end
+
+    # Values with a limited precision require an explicit tolerance
+    tlist = Float64.(collect(range(0.0f0, 1.0f0; length = 11)))
+    @test_logs (:warn, r"Non-uniform time grid") begin
+        @test_throws ErrorException propagate(Ψ₀, Ĥ, tlist; method = Cheby)
+    end
+    Ψ = propagate(Ψ₀, Ĥ, tlist; method = Cheby, uniform_dt_tolerance = 1e-5)
+    @test norm(Ψ - Ψ_expected(1)) < 1e-6
+
+end
