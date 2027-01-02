@@ -23,7 +23,7 @@ Also see the [GitHub Releases](https://github.com/JuliaQuantumControl/QuantumPro
 * Fixed: `init_prop` for the piecewise-constant propagators evaluates each control only once on the time grid, instead of two times, or three times for `method=Cheby` [[#154], [#157]]
 * Fixed: The piecewise-constant propagators (`Cheby`, `Newton`, `ExpProp`, `ExponentialUtilities`) built a new dict with the values of the controls in every time step, which dominated the runtime for small systems. They now look up the values without allocating memory. For a three-level system with static operators and two controls, a time step with `method=Cheby` is about 9 times faster [[#154], [#158]]
 * Fixed: Propagation with `method=Newton` now works for states with two or three elements. Before, it threw an error, which for three elements also contradicted its own message ("requires state dimension > 2") [[#161]]
-* Fixed: Propagation with `method=Newton` could silently give a wrong result, or throw an error, for a generator with coalescing eigenvalues, like the effective Hamiltonian of a critically damped qubit, if the initial state is in a small subspace that is invariant under the generator. In such a subspace, the time evolution is now evaluated directly, without a Newton series [[#161]]
+* Fixed: Propagation with `method=Newton` could silently give a wrong result, or throw an error, for a generator with coalescing eigenvalues, like the effective Hamiltonian of a critically damped qubit, if the initial state is in a small subspace that is invariant under the generator. In such a subspace, the time evolution is now evaluated directly, without a Newton series. A custom `func` still uses the Newton series [[#161]]
 
 
 ## [v0.10.0] — 2026-11-27

@@ -254,6 +254,23 @@ end
         end
     end
 
+    # In a random basis, and with a large norm, the space that is spanned by the
+    # Arnoldi vectors is invariant only up to rounding errors
+    rng = StableRNG(5772156)
+    for (H_block, N) in ((H_damped, 4), (H_damped, 20), (H_jordan, 20)), c in (1, 30, 1e6)
+        n = size(H_block, 1)
+        for _ = 1:20
+            V = Matrix(qr(randn(rng, ComplexF64, N, N)).Q)
+            H_diag = diagm(ComplexF64.(range(1, 3; length = N)))
+            H_diag[1:n, 1:n] .= H_block
+            H = c * (V * H_diag * V')
+            Ψ₀ = V[:, n]
+            Ψ = copy(Ψ₀)
+            newton!(Ψ, H, 0.5 / c, NewtonWrk(Ψ₀))
+            @test norm(Ψ - V * exp(-0.5im * H_diag)[:, n]) < 1e-11
+        end
+    end
+
     Ψ₀ = ComplexF64[1, 0]
     tlist = collect(range(0, 5; length = 101))
     Ψ = propagate(Ψ₀, H_damped, tlist; method = Newton)

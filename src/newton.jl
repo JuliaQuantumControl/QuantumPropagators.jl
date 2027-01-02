@@ -226,6 +226,20 @@ end
 _exp_propagator(z) = exp(-1im * z)
 
 
+# The smallest dimension `j ≤ m` for which the Krylov space is invariant, for an
+# extended Hessenberg matrix and a state space of dimension `N`, or 0 if there is
+# none. The subdiagonal elements that would be zero in exact arithmetic are
+# rounding errors, which are proportional to the norm of the matrix.
+function _invariant_dimension(Hess, m, N, tol)
+    for j = 1:m
+        if (j == N) || (abs(Hess[j+1, j]) <= tol * norm(@view(Hess[1:j, 1:j])))
+            return j
+        end
+    end
+    return 0
+end
+
+
 """
 ```julia
 newton!(Ψ, H, dt, wrk; func=(z -> exp(-1im*z)), norm_min=1e-14, relerr=1e-12,
@@ -245,9 +259,10 @@ Evaluate `Ψ = func(H*dt) Ψ` using a Newton-with-restarted-Arnoldi scheme.
 - `func`: The function to apply to `H dt`, taking a single (scalar)
   complex-valued argument `z` in place of `H dt`. The default `func`
   is to evaluate the time evaluations operator for the Schrödinger equation.
-  If the Krylov space is invariant under `H`, e.g., for a two-level system, the
-  default `func` is evaluated directly for the Hessenberg matrix, without a
-  Newton series
+  If `func` is not given, and the Krylov space is invariant under `H` (up to
+  `relerr`), e.g., for a two-level system, the exponential is evaluated directly
+  for the Hessenberg matrix, without a Newton series. A custom `func` always uses
+  the Newton series, which can be inaccurate if `H` has coalescing eigenvalues
 - `norm_min`: the minimum norm at which to consider a state similar to `Ψ` as
   zero
 - `relerr`: The relative error defining the convergence condition for the
@@ -301,25 +316,25 @@ function newton!(Ψ, H, dt, wrk; kwargs...)
                 _timing_data = wrk.timing_data
             )
         end
+        if s == 0 && func ≡ _exp_propagator
+            # For a Krylov space that is invariant under `H`, `func(Hess)` is exact.
+            # The Newton series is not: its divided differences have large rounding
+            # errors if eigenvalues of `H` coalesce.
+            m_inv = _invariant_dimension(Hess, m, length(Ψ), relerr)
+            if m_inv > 0
+                U = func(Hess[1:m_inv, 1:m_inv])
+                fill!(Ψ, 0)
+                for i = 1:m_inv
+                    axpy!(β * U[i, 1], wrk.arnoldi_vecs[i], Ψ)
+                end
+                break
+            end
+        end
         if m == 1 && s == 0
             λ = β * Hess[1, 1]
             # wrk.v is an eigenvec of H with eigenval Hess[1, 1],
             # so Ψ is an eigenvec with eigenval λ, and f(H) Ψ = f(λ) Ψ
             lmul!(func(λ), Ψ)
-            break
-        end
-        # For a Krylov space that is invariant under `H`, `func(Hess)` is exact.
-        # The Newton series is not: its divided differences have large rounding
-        # errors if eigenvalues of `H` coalesce.
-        is_invariant =
-            (m == length(Ψ)) ||
-            (abs(Hess[m+1, m]) <= norm_min * norm(@view(Hess[1:m, 1:m])))
-        if s == 0 && func ≡ _exp_propagator && is_invariant
-            U = func(Hess[1:m, 1:m])
-            fill!(Ψ, 0)
-            for i = 1:m
-                axpy!(β * U[i, 1], wrk.arnoldi_vecs[i], Ψ)
-            end
             break
         end
         @timeit_debug wrk.timing_data "diagonalize_hessenberg_matrix" begin
