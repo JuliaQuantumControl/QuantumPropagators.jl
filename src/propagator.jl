@@ -274,7 +274,7 @@ end
 # exceed `tol * dt`, e.g., if there are many points. These are always allowed. The
 # result is the average because the rounding error of a single time step would add up
 # over all steps of a propagation.
-function _get_uniform_dt(tlist::Vector; tol = 1e-12, warn = false)
+function _get_uniform_dt(tlist::Vector; tol = 1e-9, warn = false)
     dt = float(tlist[2] - tlist[1])
     Δ_max = tol * abs(dt) + 8 * eps(float(maximum(abs, tlist)))
     for i = 2:(length(tlist)-1)

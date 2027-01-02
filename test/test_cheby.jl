@@ -250,6 +250,12 @@ end
         @test propagator.wrk.dt == dt
     end
 
+    # Shifting a segment of a longer time grid keeps the larger rounding errors of
+    # the original values
+    tlist = collect(range(1000, 1001; length = 101)) .- 1000
+    Ψ = propagate(Ψ₀, Ĥ, tlist; method = Cheby)
+    @test norm(Ψ - Ψ_expected(1)) < 1e-11
+
     # Values with a limited precision require an explicit tolerance
     tlist = Float64.(collect(range(0.0f0, 1.0f0; length = 11)))
     @test_logs (:warn, r"Non-uniform time grid") begin
