@@ -11,6 +11,7 @@ export Generator, Operator, ScaledOperator
 export hamiltonian, liouvillian
 import ..Controls: get_controls, evaluate, evaluate!, substitute
 using ..Controls: _NO_VALS
+import ..SpectralRange: _has_array
 
 
 @doc raw"""A time-dependent generator.
@@ -290,6 +291,10 @@ end
 # fallback (less efficient, but doesn't assume Operator-OT)
 Base.Array{T}(O::ScaledOperator{CT,OT}) where {T,CT,OT} = O.coeff * Array{T}(O.operator)
 Base.Array(O::ScaledOperator) = Array{eltype(O)}(O)
+
+_has_array(O::Union{Operator,ScaledOperator}) = _has_array(O, eltype(O))
+_has_array(O::Operator, ::Type{T}) where {T} = all(op -> _has_array(op, T), O.ops)
+_has_array(O::ScaledOperator, ::Type{T}) where {T} = _has_array(O.operator, T)
 
 
 Base.size(O::ScaledOperator) = size(O.operator)

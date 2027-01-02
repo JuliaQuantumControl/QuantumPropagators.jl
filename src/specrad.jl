@@ -124,11 +124,40 @@ E_min, E_max = specrange(H, :diag)
 uses exact diagonalization via the standard `eigvals` function to obtain the
 smallest and largest eigenvalue. This should only be used for relatively small
 matrices.
+
+If `H` cannot be converted to an `Array`, its matrix is constructed by applying
+`H` to every vector of the canonical basis, with the 3-argument
+`LinearAlgebra.mul!`. With `method=:auto`, this applies only to an `Operator` or
+`ScaledOperator` whose terms cannot be converted.
 """
 function specrange(H, method::Val{:diag}; kwargs...)
-    evals = real.(eigvals(Array(H)))
+    evals = real.(eigvals(_has_array(H) ? Array(H) : _matrix_from_products(H)))
     # "By default, the eigenvalues [...] are sorted [...] by (real(λ),imag(λ))"
     return evals[1]::Float64, evals[end]::Float64
+end
+
+
+# Whether there is a method for `Array(H)`, or `Array{T}(H)`. The lazy types in
+# the `Generators` submodule always have a method for `Array`, but can only be
+# converted if all of their terms can. They have additional methods that check the
+# terms recursively.
+_has_array(H) = hasmethod(Array, (typeof(H),))
+_has_array(H, ::Type{T}) where {T} = hasmethod(Array{T}, (typeof(H),))
+
+
+# The matrix of an operator that only implements `size` and `mul!`
+function _matrix_from_products(H)
+    N = size(H)[2]
+    A = Matrix{ComplexF64}(undef, size(H)[1], N)
+    e = zeros(ComplexF64, N)
+    column = zeros(ComplexF64, size(H)[1])
+    for j = 1:N
+        e[j] = 1
+        mul!(column, H, e)
+        A[:, j] .= column
+        e[j] = 0
+    end
+    return A
 end
 
 
