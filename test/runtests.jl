@@ -127,6 +127,11 @@ using SafeTestsets
         include("test_exputils.jl")
     end
 
+    println("\n* ODE propagation (test_ode_propagator.jl):")
+    @time @safetestset "ODE propagation" begin
+        include("test_ode_propagator.jl")
+    end
+
     println("\n* Time-dependent observables (test_timedependent_observables.jl):")
     @time @safetestset "Time-dependent observables" begin
         include("test_timedependent_observables.jl")

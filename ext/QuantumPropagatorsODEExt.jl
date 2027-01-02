@@ -20,6 +20,45 @@ using QuantumPropagators.Interfaces: supports_inplace
 import QuantumPropagators: init_prop, reinit_prop!, prop_step!, set_state!, set_t!
 
 
+# Tell the integrator that `f(u, p, t)` has changed discontinuously, because `u`,
+# `p`, or `t` were modified from the outside. Otherwise, FSAL methods like `Tsit5`
+# use the derivative at the end of the previous step as their first stage.
+@static if isdefined(SciMLBase, :derivative_discontinuity!)
+
+    function _derivative_discontinuity!(integrator)
+        SciMLBase.derivative_discontinuity!(integrator, true)
+        return nothing
+    end
+
+else  # SciMLBase < 3 (OrdinaryDiffEq 6)
+
+    # OrdinaryDiffEqCore was split off from OrdinaryDiffEq after version 6.62
+    const _initialize! = if isdefined(ODE, :OrdinaryDiffEqCore)
+        ODE.OrdinaryDiffEqCore.initialize!
+    else
+        ODE.initialize!
+    end
+
+    function _derivative_discontinuity!(integrator)
+        if integrator.iter == 0
+            # Before the first step, older versions of OrdinaryDiffEq 6 ignore the
+            # flag, and use the derivative from the initialization. A `reinit!`
+            # would also recalculate it, but it would initialize any callbacks of
+            # the solver for a second time.
+            if SciMLBase.isinplace(integrator.sol.prob)
+                copyto!(integrator.uprev, integrator.u)
+            else
+                integrator.uprev = integrator.u
+            end
+            _initialize!(integrator, integrator.cache)
+        end
+        SciMLBase.u_modified!(integrator, true)
+        return nothing
+    end
+
+end
+
+
 """
 ```julia
 using OrdinaryDiffEq  # or: `using DifferentialEquations`
@@ -235,6 +274,7 @@ function prop_step!(propagator::ODEPropagator)
                 # `QuantumODEFunction`
                 integrator.p[control] = propagator.parameters[control][n]
             end
+            _derivative_discontinuity!(integrator)
         end
         ODE.step!(integrator, dt, true) # stop_at_tdt
         n += propagator.backward ? -1 : +1
@@ -249,11 +289,12 @@ function set_state!(propagator::ODEPropagator, state)
         if propagator.inplace
             # SciMLBase.set_u! does not work in-place
             copyto!(propagator.integrator.u, state)
-            SciMLBase.u_modified!(propagator.integrator, true)
         else
             SciMLBase.set_u!(propagator.integrator, state)
         end
     end
+    # Also for `state ≡ propagator.state`, which may have been mutated
+    _derivative_discontinuity!(propagator.integrator)
     return propagator.state
 end
 
@@ -273,6 +314,7 @@ function set_t!(propagator::ODEPropagator, t)
     (t ≈ tlist[n]) || (@warn ("Snapping t=$t to time grid value $(tlist[n])"))
     setfield!(propagator, :n, propagator.backward ? n - 1 : n)
     SciMLBase.set_t!(propagator.integrator, t)
+    _derivative_discontinuity!(propagator.integrator)
 end
 
 
