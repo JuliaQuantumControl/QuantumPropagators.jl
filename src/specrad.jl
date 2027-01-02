@@ -30,8 +30,7 @@ specrange(H, method; kwargs...)
 for the different methods.
 
 The default `method=:auto` chooses the best method for the given `H`. This is
-`:diag` for small matrices, and `:arnoldi` otherwise. If `H` cannot be converted
-to an `Array` and the `kwargs` contain a `state`, it is always `:arnoldi`. If both `E_min` and
+`:diag` for small matrices, and `:arnoldi` otherwise. If both `E_min` and
 `E_max` are given in the `kwargs`, those will be returned directly
 (`method=:manual`).
 
@@ -52,13 +51,12 @@ function specrange(H, method::Val{:auto}; kwargs...)
         return specrange(H, Val(:manual); kwargs...)
     end
     if hasmethod(size, (typeof(H),))
-        # Without an `Array(H)`, `:diag` applies `H` to a `Vector`. A given `state`
-        # may be of the only type that `H` can be applied to.
-        can_diagonalize = _has_array(H) || !haskey(kwargs, :state)
-        if size(H)[1] <= 32 && can_diagonalize
+        if size(H)[1] <= 32
             # TODO: benchmark what a good cross-over point from exact
             # diagonalization to Arnoldi is
-            return specrange(H, Val(:diag); kwargs...)
+            if hasmethod(Array, (typeof(H),))
+                return specrange(H, Val(:diag); kwargs...)
+            end
         end
     else
         @warn "`size(H)` not implemented for $(typeof(H))"
@@ -129,7 +127,8 @@ matrices.
 
 If `H` cannot be converted to an `Array`, its matrix is constructed by applying
 `H` to every vector of the canonical basis, with the 3-argument
-`LinearAlgebra.mul!`.
+`LinearAlgebra.mul!`. With `method=:auto`, this applies only to an `Operator` or
+`ScaledOperator` whose terms cannot be converted.
 """
 function specrange(H, method::Val{:diag}; kwargs...)
     evals = real.(eigvals(_has_array(H) ? Array(H) : _matrix_from_products(H)))

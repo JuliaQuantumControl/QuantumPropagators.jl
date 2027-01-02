@@ -264,7 +264,6 @@ QuantumPropagators.Interfaces.supports_inplace(::Type{MatrixFreeOperator}) = tru
         A₀ = MatrixFreeOperator(H₀)
         A₁ = MatrixFreeOperator(H₁)
         for (A, H) in [
-            (A₀, H₀),
             (Operator([A₀, A₁], [0.3]), H₀ + 0.3 * H₁),
             (ScaledOperator(2.0, Operator([A₀, A₁], [0.3])), 2.0 * H₀ + 0.6 * H₁),
             (
@@ -279,6 +278,11 @@ QuantumPropagators.Interfaces.supports_inplace(::Type{MatrixFreeOperator}) = tru
                 @test abs(E_max - evals[end]) < 1e-12
             end
         end
+
+        evals = eigvals(Hermitian(H₀))
+        E_min, E_max = specrange(A₀; method = :diag)
+        @test abs(E_min - evals[begin]) < 1e-12
+        @test abs(E_max - evals[end]) < 1e-12
 
         Ψ₀ = random_state_vector(N; rng)
         Ψ = propagate(
@@ -345,6 +349,8 @@ end
 Base.size(A::CustomStateOperator) = size(A.matrix)
 LinearAlgebra.mul!(Φ::CustomState, A::CustomStateOperator, Ψ::CustomState) =
     (mul!(Φ.data, A.matrix, Ψ.data); Φ)
+QuantumPropagators.SpectralRange.random_state(A::CustomStateOperator; rng) =
+    CustomState(random_state_vector(size(A)[1]; rng))
 
 
 @testset "matrix-free operator for a custom state" begin
@@ -354,8 +360,10 @@ LinearAlgebra.mul!(Φ::CustomState, A::CustomStateOperator, Ψ::CustomState) =
     H = Matrix(random_matrix(N; hermitian = true, spectral_radius = 1.0, rng))
     evals = eigvals(Hermitian(H))
     state = CustomState(random_state_vector(N; rng))
-    E_min, E_max = specrange(CustomStateOperator(H); state)
-    @test E_min < evals[begin] + 1e-12
-    @test E_max > evals[end] - 1e-12
+    for kwargs in ((; rng), (; state))
+        E_min, E_max = specrange(CustomStateOperator(H); kwargs...)
+        @test E_min < evals[begin] + 1e-12
+        @test E_max > evals[end] - 1e-12
+    end
 
 end
