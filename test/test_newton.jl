@@ -6,6 +6,8 @@ using Test
 using LinearAlgebra
 using QuantumPropagators
 using QuantumPropagators.Newton
+using QuantumPropagators: ExpProp
+using StableRNGs: StableRNG
 using QuantumControlTestUtils.RandomObjects: random_matrix, random_state_vector
 
 @testset "random Hermitian" begin
@@ -177,5 +179,101 @@ end
 
     # Comparison
     @test norm(ρ_out - ρ_out_expected) < precision
+
+end
+
+
+@testset "small systems" begin
+
+    rng = StableRNG(2718281)
+
+    for N in (2, 3, 4), hermitian in (true, false), ρ in (0.01, 1.0, 10.0)
+        H = random_matrix(N; spectral_radius = ρ, hermitian, rng)
+        Ψ₀ = random_state_vector(N; rng)
+        Ψ = copy(Ψ₀)
+        newton!(Ψ, H, 0.5, NewtonWrk(Ψ₀))
+        @test norm(Ψ - exp(-im * H * 0.5) * Ψ₀) < 1e-10 * norm(Ψ)
+    end
+
+    # Degenerate levels, and an initial eigenstate: the Krylov space has fewer
+    # dimensions than the state space
+    Ψ₀ = ComplexF64[0.6, 0.0, 0.8im]
+    for H in (diagm(ComplexF64[1, 1, 2]), diagm(ComplexF64[1, 2, 1]))
+        Ψ = copy(Ψ₀)
+        newton!(Ψ, H, 0.5, NewtonWrk(Ψ₀))
+        @test norm(Ψ - exp(-im * H * 0.5) * Ψ₀) < 1e-12
+    end
+
+    for N in (2, 3)
+        H = hamiltonian(
+            random_matrix(N; spectral_radius = 1.0, hermitian = true, rng),
+            (random_matrix(N; spectral_radius = 1.0, hermitian = true, rng), t -> cos(t))
+        )
+        Ψ₀ = random_state_vector(N; rng)
+        tlist = collect(range(0, 10; length = 101))
+        Ψ = propagate(Ψ₀, H, tlist; method = Newton)
+        @test norm(Ψ - propagate(Ψ₀, H, tlist; method = ExpProp)) < 1e-10
+    end
+
+    # A custom `func` takes only scalars, and always uses the Newton series
+    for N in (2, 3)
+        H = random_matrix(N; spectral_radius = 1.0, rng)
+        Ψ₀ = random_state_vector(N; rng)
+        Ψ = copy(Ψ₀)
+        newton!(Ψ, H, 0.5, NewtonWrk(Ψ₀); func = (z::Number -> exp(-1im * z)))
+        @test norm(Ψ - exp(-im * H * 0.5) * Ψ₀) < 1e-10 * norm(Ψ)
+    end
+
+    msg = "Newton propagation requires state dimension > 1"
+    @test_throws ErrorException(msg) NewtonWrk(ComplexF64[1])
+    msg = "Newton propagation requires m_max > 2"
+    @test_throws ErrorException(msg) NewtonWrk(ComplexF64[1, 0, 0]; m_max = 2)
+
+end
+
+
+@testset "coalescing eigenvalues" begin
+
+    # Matrices that cannot be diagonalized, like the effective Hamiltonian of a
+    # critically damped qubit
+
+    H_damped = ComplexF64[0 1; 1 -2im]
+    H_embedded = ComplexF64[0 1 0 0; 1 -2im 0 0; 0 0 1 0; 0 0 0 2]
+    H_jordan = ComplexF64[1 1 0; 0 1 1; 0 0 1]
+    for (H, Ψ₀) in (
+        (H_damped, ComplexF64[1, 0]),
+        (ComplexF64[0 1; 0 0], ComplexF64[0, 1]),
+        (H_jordan, ComplexF64[0, 0, 1]),
+        (H_embedded, ComplexF64[1, 0, 0, 0]),
+        (H_embedded, ComplexF64[0.5, 0.5, 0.5, 0.5]),
+    )
+        for dt in (0.01, 0.5, 2.0)
+            Ψ = copy(Ψ₀)
+            newton!(Ψ, H, dt, NewtonWrk(Ψ₀))
+            @test norm(Ψ - exp(-im * H * dt) * Ψ₀) < 1e-11
+        end
+    end
+
+    # In a random basis, and with a large norm, the space that is spanned by the
+    # Arnoldi vectors is invariant only up to rounding errors
+    rng = StableRNG(5772156)
+    for (H_block, N) in ((H_damped, 4), (H_damped, 20), (H_jordan, 20)), c in (1, 30, 1e6)
+        n = size(H_block, 1)
+        for _ = 1:20
+            V = Matrix(qr(randn(rng, ComplexF64, N, N)).Q)
+            H_diag = diagm(ComplexF64.(range(1, 3; length = N)))
+            H_diag[1:n, 1:n] .= H_block
+            H = c * (V * H_diag * V')
+            Ψ₀ = V[:, n]
+            Ψ = copy(Ψ₀)
+            newton!(Ψ, H, 0.5 / c, NewtonWrk(Ψ₀))
+            @test norm(Ψ - V * exp(-0.5im * H_diag)[:, n]) < 1e-11
+        end
+    end
+
+    Ψ₀ = ComplexF64[1, 0]
+    tlist = collect(range(0, 5; length = 101))
+    Ψ = propagate(Ψ₀, H_damped, tlist; method = Newton)
+    @test norm(Ψ - propagate(Ψ₀, H_damped, tlist; method = ExpProp)) < 1e-12
 
 end

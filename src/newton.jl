@@ -21,8 +21,9 @@ NewtonWrk(v0, m_max=10)
 Workspace for the Newton-with-restarted-Arnoldi propagation routine.
 
 Initializes the workspace for the propagation of a vector `v0`, using a
-maximum Krylov dimension of `m_max` in each restart iteration. Note that
-`m_max` should be smaller than the length of `v0`.
+maximum Krylov dimension of `m_max` in each restart iteration. The value of
+`m_max` must be at least 3, and is automatically reduced to `length(v0) - 1`, or
+to `length(v0)` for a state with two or three elements.
 """
 mutable struct NewtonWrk{T}
     # arnoldi_vecs and v are pre-allocated for efficiency. Other values and
@@ -42,12 +43,14 @@ mutable struct NewtonWrk{T}
         if m_max <= 2
             error("Newton propagation requires m_max > 2")
         end
-        if m_max >= length(v0)
-            m_max = length(v0) - 1
-            if m_max <= 2
-                error("Newton propagation requires state dimension > 2")
-            end
+        N = length(v0)
+        if N < 2
+            error("Newton propagation requires state dimension > 1")
         end
+        # For `N ≤ 3`, the Krylov space is the full state space: restarting from
+        # a Krylov space with fewer than three dimensions does not converge
+        # reliably.
+        m_max = min(m_max, max(N - 1, min(N, 3)))
         new{T}(
             T[similar(v0) for _ = 1:(m_max+1)], # arnoldi_vecs
             similar(v0),                       # v
@@ -218,6 +221,25 @@ function extend_newton_coeffs!(
 end
 
 
+# The default `func` in `newton!`. Unlike a custom `func`, it is known to also
+# accept a matrix.
+_exp_propagator(z) = exp(-1im * z)
+
+
+# The smallest dimension `j ≤ m` for which the Krylov space is invariant, for an
+# extended Hessenberg matrix and a state space of dimension `N`, or 0 if there is
+# none. The subdiagonal elements that would be zero in exact arithmetic are
+# rounding errors, which are proportional to the norm of the matrix.
+function _invariant_dimension(Hess, m, N, tol)
+    for j = 1:m
+        if (j == N) || (abs(Hess[j+1, j]) <= tol * norm(@view(Hess[1:j, 1:j])))
+            return j
+        end
+    end
+    return 0
+end
+
+
 """
 ```julia
 newton!(Ψ, H, dt, wrk; func=(z -> exp(-1im*z)), norm_min=1e-14, relerr=1e-12,
@@ -236,7 +258,11 @@ Evaluate `Ψ = func(H*dt) Ψ` using a Newton-with-restarted-Arnoldi scheme.
 - `wkr`: Work array, initialized with [`NewtonWrk`](@ref)
 - `func`: The function to apply to `H dt`, taking a single (scalar)
   complex-valued argument `z` in place of `H dt`. The default `func`
-  is to evaluate the time evaluations operator for the Schrödinger equation
+  is to evaluate the time evaluations operator for the Schrödinger equation.
+  If `func` is not given, and the Krylov space is invariant under `H` (up to
+  `relerr`), e.g., for a two-level system, the exponential is evaluated directly
+  for the Hessenberg matrix, without a Newton series. A custom `func` always uses
+  the Newton series, which can be inaccurate if `H` has coalescing eigenvalues
 - `norm_min`: the minimum norm at which to consider a state similar to `Ψ` as
   zero
 - `relerr`: The relative error defining the convergence condition for the
@@ -248,7 +274,7 @@ Evaluate `Ψ = func(H*dt) Ψ` using a Newton-with-restarted-Arnoldi scheme.
 All other keyword arguments are ignored.
 """
 function newton!(Ψ, H, dt, wrk; kwargs...)
-    func = get(kwargs, :func, z -> exp(-1im * z))
+    func = get(kwargs, :func, _exp_propagator)
     norm_min::Float64 = get(kwargs, :norm_min, 1e-14)
     relerr::Float64 = get(kwargs, :relerr, 1e-12)
     max_restarts::Int64 = get(kwargs, :max_restarts, 50)
@@ -289,6 +315,20 @@ function newton!(Ψ, H, dt, wrk; kwargs...)
                 norm_min = norm_min,
                 _timing_data = wrk.timing_data
             )
+        end
+        if s == 0 && func ≡ _exp_propagator
+            # For a Krylov space that is invariant under `H`, `func(Hess)` is exact.
+            # The Newton series is not: its divided differences have large rounding
+            # errors if eigenvalues of `H` coalesce.
+            m_inv = _invariant_dimension(Hess, m, length(Ψ), relerr)
+            if m_inv > 0
+                U = func(Hess[1:m_inv, 1:m_inv])
+                fill!(Ψ, 0)
+                for i = 1:m_inv
+                    axpy!(β * U[i, 1], wrk.arnoldi_vecs[i], Ψ)
+                end
+                break
+            end
         end
         if m == 1 && s == 0
             λ = β * Hess[1, 1]

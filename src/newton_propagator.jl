@@ -74,7 +74,7 @@ function init_prop(
     verbose = false,
     parameters = nothing,
     m_max = 10,
-    func = (z -> exp(-1im * z)),
+    func = Newton._exp_propagator,
     norm_min = 1e-14,
     relerr = 1e-12,
     max_restarts = 50,
