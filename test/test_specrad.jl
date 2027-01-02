@@ -8,7 +8,7 @@ using Test
 using LinearAlgebra
 using StableRNGs: StableRNG
 using QuantumPropagators
-using QuantumPropagators: Cheby, hamiltonian
+using QuantumPropagators: Cheby, ExpProp, Operator, ScaledOperator, hamiltonian
 using QuantumPropagators.Controls: get_controls, evaluate
 using QuantumPropagators.SpectralRange
 using QuantumControlTestUtils.RandomObjects:
@@ -225,5 +225,69 @@ end
     @test propagator.wrk.E_min ≈ min(evals_m1[1], evals_0[1], evals_p1[1])
     @test propagator.wrk.Δ ≈
           max(evals_m1[end], evals_0[end], evals_p1[end]) - propagator.wrk.E_min
+
+end
+
+
+# An operator that implements only what the in-place propagation requires, and
+# that cannot be converted to an `Array`
+struct MatrixFreeOperator
+    matrix::Matrix{ComplexF64}
+end
+
+Base.size(A::MatrixFreeOperator) = size(A.matrix)
+Base.size(A::MatrixFreeOperator, dim::Integer) = size(A.matrix, dim)
+Base.eltype(::Type{MatrixFreeOperator}) = ComplexF64
+LinearAlgebra.mul!(Φ::AbstractVector, A::MatrixFreeOperator, Ψ::AbstractVector) =
+    mul!(Φ, A.matrix, Ψ)
+LinearAlgebra.mul!(
+    Φ::AbstractVector,
+    A::MatrixFreeOperator,
+    Ψ::AbstractVector,
+    α::Number,
+    β::Number
+) = mul!(Φ, A.matrix, Ψ, α, β)
+QuantumPropagators.Controls.get_controls(::MatrixFreeOperator) = ()
+QuantumPropagators.Interfaces.supports_inplace(::Type{MatrixFreeOperator}) = true
+
+
+@testset "matrix-free operators" begin
+
+    rng = StableRNG(2351042869)
+    tlist = collect(range(0, 10; length = 101))
+    ϵ(t) = cos(t)
+
+    for N in (2, 32)
+
+        H₀ = Matrix(random_matrix(N; hermitian = true, spectral_radius = 1.0, rng))
+        H₁ = Matrix(random_matrix(N; hermitian = true, spectral_radius = 1.0, rng))
+        A₀ = MatrixFreeOperator(H₀)
+        A₁ = MatrixFreeOperator(H₁)
+        for (A, H) in [
+            (A₀, H₀),
+            (Operator([A₀, A₁], [0.3]), H₀ + 0.3 * H₁),
+            (ScaledOperator(2.0, Operator([A₀, A₁], [0.3])), 2.0 * H₀ + 0.6 * H₁),
+        ]
+            evals = eigvals(Hermitian(H))
+            for method in (:auto, :diag)
+                E_min, E_max = specrange(A; method)
+                @test abs(E_min - evals[begin]) < 1e-12
+                @test abs(E_max - evals[end]) < 1e-12
+            end
+        end
+
+        Ψ₀ = random_state_vector(N; rng)
+        Ψ = propagate(
+            Ψ₀,
+            hamiltonian(A₀, (A₁, ϵ); check = false),
+            tlist;
+            method = Cheby,
+            inplace = true,
+            check = false
+        )
+        Ψ_expected = propagate(Ψ₀, hamiltonian(H₀, (H₁, ϵ)), tlist; method = ExpProp)
+        @test norm(Ψ - Ψ_expected) < 1e-10
+
+    end
 
 end
